@@ -1,0 +1,201 @@
+package kuznec
+
+import (
+	"bytes"
+	"crypto/cipher"
+	"math/rand"
+	"testing"
+)
+
+// batchTestCiphers перечисляет все шифры с пакетным путём, а также без него.
+func batchTestCiphers(t testing.TB) map[string]cipher.Block {
+	t.Helper()
+	m := map[string]cipher.Block{}
+	for name, f := range map[string]func([]byte) (cipher.Block, error){
+		"kuznechik":    NewCipher,
+		"kuznechik-ct": NewCipherConstantTime,
+		"magma":        NewMagma,
+		"magma-ct":     NewMagmaConstantTime,
+	} {
+		b, err := f(magmaKey)
+		if err != nil {
+			t.Fatal(err)
+		}
+		m[name] = b
+	}
+	return m
+}
+
+func TestBatchBlocksMatchSingleBlocks(t *testing.T) {
+	rng := rand.New(rand.NewSource(99))
+	for name, b := range batchTestCiphers(t) {
+		n := b.BlockSize()
+		for nb := 0; nb <= 9; nb++ {
+			src := make([]byte, nb*n)
+			rng.Read(src)
+
+			wantE := make([]byte, len(src))
+			wantD := make([]byte, len(src))
+			for i := 0; i < nb; i++ {
+				b.Encrypt(wantE[i*n:], src[i*n:(i+1)*n])
+				b.Decrypt(wantD[i*n:], src[i*n:(i+1)*n])
+			}
+
+			got := make([]byte, len(src))
+			encryptBlocks(b, got, src)
+			if !bytes.Equal(got, wantE) {
+				t.Errorf("%s: encryptBlocks(%d blocks) differs", name, nb)
+			}
+			decryptBlocks(b, got, src)
+			if !bytes.Equal(got, wantD) {
+				t.Errorf("%s: decryptBlocks(%d blocks) differs", name, nb)
+			}
+
+			// На месте.
+			inpl := append([]byte(nil), src...)
+			encryptBlocks(b, inpl, inpl)
+			if !bytes.Equal(inpl, wantE) {
+				t.Errorf("%s: in-place encryptBlocks(%d blocks) differs", name, nb)
+			}
+			inpl = append([]byte(nil), src...)
+			decryptBlocks(b, inpl, inpl)
+			if !bytes.Equal(inpl, wantD) {
+				t.Errorf("%s: in-place decryptBlocks(%d blocks) differs", name, nb)
+			}
+		}
+	}
+}
+
+func TestAddCounter(t *testing.T) {
+	for _, tc := range []struct {
+		in      string
+		k       uint64
+		want    string
+		wrapped bool
+	}{
+		{"00000000", 0, "00000000", false},
+		{"00000000", 1, "00000001", false},
+		{"000000ff", 1, "00000100", false},
+		{"00ffffff", 1, "01000000", false},
+		{"ffffffff", 1, "00000000", true},
+		{"fffffffe", 1, "ffffffff", false},
+		{"fffffffe", 2, "00000000", true},
+		{"00000000", 1 << 32, "00000000", true},
+		{"0000000000000000", 1<<63 + 5, "8000000000000005", false},
+		{"ffffffffffffffff", 1<<64 - 1, "fffffffffffffffe", true},
+	} {
+		b := mustHex(tc.in)
+		wrapped := addCounter(b, tc.k)
+		if got := bytesHex(b); got != tc.want || wrapped != tc.wrapped {
+			t.Errorf("addCounter(%s, %d) = %s, wrapped=%v; want %s, %v",
+				tc.in, tc.k, got, wrapped, tc.want, tc.wrapped)
+		}
+	}
+}
+
+func TestAddCounterMatchesIncCounter(t *testing.T) {
+	rng := rand.New(rand.NewSource(5))
+	for i := 0; i < 2000; i++ {
+		n := 1 + rng.Intn(12)
+		a := make([]byte, n)
+		rng.Read(a)
+		if rng.Intn(3) == 0 { // спровоцировать переносы
+			for j := n / 2; j < n; j++ {
+				a[j] = 0xff
+			}
+		}
+		k := uint64(rng.Intn(5000))
+		want := append([]byte(nil), a...)
+		wrapped := false
+		for j := uint64(0); j < k; j++ {
+			if incCounter(want) {
+				wrapped = true
+			}
+		}
+		got := append([]byte(nil), a...)
+		if w := addCounter(got, k); !bytes.Equal(got, want) || w != wrapped {
+			t.Fatalf("addCounter(%x, %d) = %x wrapped=%v; incCounter gives %x wrapped=%v",
+				a, k, got, w, want, wrapped)
+		}
+	}
+}
+
+func TestRunParallelRepanics(t *testing.T) {
+	defer func() {
+		if r := recover(); r != "boom" {
+			t.Errorf("recovered %v, want boom", r)
+		}
+	}()
+	runParallel(4, func(p int) {
+		if p == 2 {
+			panic("boom")
+		}
+	})
+	t.Error("runParallel did not panic")
+}
+
+func TestWorkersFor(t *testing.T) {
+	old := parallelMinChunk
+	parallelMinChunk = 100
+	defer func() { parallelMinChunk = old }()
+	for _, tc := range []struct{ req, n, want int }{
+		{0, 10000, 1},
+		{1, 10000, 1},
+		{4, 50, 1},
+		{4, 250, 2},
+		{4, 10000, 4},
+		{8, 400, 4},
+	} {
+		if got := workersFor(tc.req, tc.n); got != tc.want {
+			t.Errorf("workersFor(%d, %d) = %d, want %d", tc.req, tc.n, got, tc.want)
+		}
+	}
+	if got := workersFor(-1, 1<<30); got < 1 {
+		t.Errorf("workersFor(0, ...) = %d", got)
+	}
+}
+
+func bytesHex(b []byte) string {
+	const digits = "0123456789abcdef"
+	out := make([]byte, 0, 2*len(b))
+	for _, c := range b {
+		out = append(out, digits[c>>4], digits[c&15])
+	}
+	return string(out)
+}
+
+// Вспомогательные функции счётчика за постоянное время должны вычислять те
+// же суммы, что и быстрые; различается только время их работы.
+func TestCounterCTMatchesFast(t *testing.T) {
+	rng := rand.New(rand.NewSource(11))
+	for i := 0; i < 5000; i++ {
+		n := 1 + rng.Intn(16)
+		a := make([]byte, n)
+		rng.Read(a)
+		if i%3 == 0 { // длинные цепочки переносов
+			for j := n / 2; j < n; j++ {
+				a[j] = 0xff
+			}
+		}
+		k := uint64(rng.Intn(1 << 20))
+		if i%7 == 0 {
+			k = rng.Uint64()
+		}
+
+		fast := append([]byte(nil), a...)
+		addCounter(fast, k)
+		ct := append([]byte(nil), a...)
+		addCounterCT(ct, k)
+		if !bytes.Equal(fast, ct) {
+			t.Fatalf("addCounterCT(%x, %d) = %x, addCounter gives %x", a, k, ct, fast)
+		}
+
+		fast = append([]byte(nil), a...)
+		incCounter(fast)
+		ct = append([]byte(nil), a...)
+		incCounterCT(ct)
+		if !bytes.Equal(fast, ct) {
+			t.Fatalf("incCounterCT(%x) = %x, incCounter gives %x", a, ct, fast)
+		}
+	}
+}
