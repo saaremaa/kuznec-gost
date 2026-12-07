@@ -12,17 +12,52 @@
 //	aead, err := cipher.NewGCM(block)
 //	// aead.Seal(...), aead.Open(...)
 //
-// A cipher returned by NewCipher is immutable and safe for concurrent use by
-// multiple goroutines.
+// Ciphers returned by NewCipher and NewCipherConstantTime are immutable and
+// safe for concurrent use by multiple goroutines.
+//
+// # Constant-time variant
+//
+// NewCipher is table-driven and therefore not hardened against cache-timing
+// attacks: its memory access pattern depends on secret data.  For settings
+// where that matters, NewCipherConstantTime provides a table-free
+// implementation that evaluates the S-box as a bitsliced Boolean circuit and
+// implements the linear layer as a masked binary-matrix multiplication.  It is
+// considerably slower but has a data-independent memory access pattern.
+//
+// # GOST R 34.13-2015 modes
+//
+// The package also implements the modes from GOST R 34.13-2015:
+//
+//   - NewECBEncrypter, NewECBDecrypter: electronic codebook mode.
+//   - NewCBCEncrypter, NewCBCDecrypter: cipher block chaining.
+//   - NewCFBEncrypter, NewCFBDecrypter: cipher feedback.
+//   - NewOFB: output feedback.
+//   - NewCTR: counter mode with an ICN and a c-bit counter.
+//   - NewCTRACPKM: CTR with the ACPKM internal re-keying mechanism (RFC 8645).
+//   - NewMGM: Multilinear Galois Mode, an AEAD scheme (RFC 9058).
+//   - NewGCMACPKM: GCM with ACPKM internal re-keying (RFC 8645).
+//   - NewMAC (alias NewCMAC): message authentication code, OMAC1/CMAC.
+//
+// The feedback modes (CBC, CFB, OFB) accept an IV of one or more blocks, as
+// required by the standard, and use the whole IV as the initial contents of
+// their feedback shift register.  The ECB and CBC modes do not add padding;
+// PadZero, PadISO7816, PadAuto and UnpadISO7816 implement the three padding
+// procedures of the standard.
+//
+// For new designs prefer an AEAD: NewGCMACPKM (128-bit blocks) or NewMGM
+// (64- and 128-bit blocks).  For confidentiality alone prefer NewCTR, or
+// NewCTRACPKM for long messages, and add NewMAC when integrity is needed.
+// CBC, CFB and OFB are mainly useful for interoperability with existing
+// protocols.  ECB should only be used for single blocks and test vectors.
 //
 // # Implementation notes
 //
-// Encryption and decryption are table-driven: the combined S and L
-// transformations are precomputed into 4 KiB-per-position lookup tables
+// The default cipher returned by NewCipher is table-driven: the combined S and
+// L transformations are precomputed into 4 KiB-per-position lookup tables
 // (about 192 KiB in total), built lazily and exactly once on the first call to
 // NewCipher. As with other table-driven software implementations, the memory
-// access pattern depends on secret data, so the code is not hardened against
-// cache-timing attacks.
+// access pattern depends on secret data, so this variant is not hardened
+// against cache-timing attacks.  Use NewCipherConstantTime when that matters.
 //
 // Byte order follows the notation of the standard (and RFC 7801): byte 0 of a
 // block is a_15, the most significant byte, and byte 15 is a_0.
@@ -49,7 +84,8 @@ const (
 	numConstants = 32
 )
 
-// KeySizeError is returned by NewCipher when the key length is not KeySize.
+// KeySizeError is returned by NewCipher and NewCipherConstantTime when the key
+// length is not KeySize.
 type KeySizeError int
 
 func (k KeySizeError) Error() string {
