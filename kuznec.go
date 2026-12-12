@@ -37,6 +37,10 @@
 //   - NewMGM: Multilinear Galois Mode, an AEAD scheme (RFC 9058).
 //   - NewGCMACPKM: GCM with ACPKM internal re-keying (RFC 8645).
 //   - NewMAC (alias NewCMAC): message authentication code, OMAC1/CMAC.
+//   - NewCTRACPKMMaster, NewGCMACPKMMaster, NewCBCACPKMMasterEncrypter and
+//     Decrypter, NewCFBACPKMMasterEncrypter and Decrypter, NewOMACACPKMMaster:
+//     the modes of RFC 8645, section 6.3, that derive every section key from a
+//     master key (see MasterConfig and ACPKMMaster).
 //
 // The feedback modes (CBC, CFB, OFB) accept an IV of one or more blocks, as
 // required by the standard, and use the whole IV as the initial contents of
@@ -361,6 +365,11 @@ func NewCipher(key []byte) (cipher.Block, error) {
 
 // BlockSize returns the cipher block size, BlockSize.
 func (c *kuznechik) BlockSize() int { return BlockSize }
+
+// wipe destroys the key schedule.  It is called by the re-keying modes on
+// ciphers they created themselves, never on a cipher handed out to a caller:
+// a wiped cipher must not be used again.
+func (c *kuznechik) wipe() { *c = kuznechik{} }
 
 // Encrypt encrypts the first block of src into dst. It panics if src or dst is
 // shorter than BlockSize. dst and src may be the same slice.

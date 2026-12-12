@@ -7,8 +7,9 @@
 Шифр отдаётся как `cipher.Block`, поэтому работает с любыми режимами из
 `crypto/cipher` (GCM, CTR, CBC и т.д.). Дополнительно реализованы режимы
 ГОСТ Р 34.13-2015: ECB, CBC, CFB, OFB, CTR, CTR-ACPKM (RFC 8645), MGM
-(RFC 9058), GCM-ACPKM (RFC 8645) и выработка имитовставки (MAC/CMAC), а
-также процедуры дополнения из стандарта.
+(RFC 9058), GCM-ACPKM (RFC 8645), режимы RFC 8645 с мастер-ключом
+(CTR-, GCM-, CBC-, CFB-, OMAC-ACPKM-Master) и выработка имитовставки
+(MAC/CMAC), а также процедуры дополнения из стандарта.
 
 Есть два варианта шифра:
 
@@ -201,6 +202,39 @@ GCM-ACPKM — это GCM с внутренним обновлением ключ
 совпадать у обеих сторон. При ошибке аутентификации `Open` возвращает
 `ErrGCMACPKMOpen`.
 
+### Режимы с мастер-ключом (ACPKM-Master)
+
+Режимы RFC 8645, раздел 6.3: исходный ключ служит только мастер-ключом, а
+каждая секция сообщения шифруется собственным ключом, выведенным
+преобразованием ACPKM-Master. В отличие от обычного ACPKM это даёт ещё и
+обратную стойкость ключей секций. Параметры задаёт `MasterConfig` (размеры в
+байтах, в RFC они в битах):
+
+```go
+cfg := kuznec.MasterConfig{
+	SectionSize:  4096, // N: размер секции, кратен размеру блока
+	KeyFrequency: 4096, // T*: период смены мастер-ключа, кратен блоку и размеру материала ключа
+	// NewBlock: kuznec.NewCipherConstantTime, // по умолчанию NewCipher
+}
+
+stream, err := kuznec.NewCTRACPKMMaster(key, icn, cfg)          // CTR
+aead, err := kuznec.NewGCMACPKMMaster(key, 12, 16, cfg)         // GCM (nonce 12, тег 16)
+enc, err := kuznec.NewCBCACPKMMasterEncrypter(key, iv, cfg)     // CBC, IV ровно один блок
+dec, err := kuznec.NewCBCACPKMMasterDecrypter(key, iv, cfg)
+cfbE, err := kuznec.NewCFBACPKMMasterEncrypter(key, iv, cfg)    // CFB
+cfbD, err := kuznec.NewCFBACPKMMasterDecrypter(key, iv, cfg)
+mac, err := kuznec.NewOMACACPKMMaster(key, 8, cfg)              // OMAC, тег 8 байт
+```
+
+Для OMAC материал ключа секции — это ключ секции плюс блок подключа, поэтому
+`KeyFrequency` должен быть кратен `len(key)+BlockSize` (для «Кузнечика» 48).
+Пустое сообщение в OMAC-ACPKM-Master считается одним пустым дополненным
+блоком. `ACPKMMaster(key, d, l, cfg)` выводит `l` порций ключевого материала
+по `d` байт.
+
+Параметры `SectionSize` и `KeyFrequency` должны совпадать у обеих сторон.
+Мастер-ключ — от 16 до 64 байт, IV в CBC/CFB — ровно один блок.
+
 ### Имитовставка (MAC)
 
 ```go
@@ -263,10 +297,11 @@ IV не секретен: его передают вместе с шифртек
 - `PadISO7816` / `UnpadISO7816` — процедура 2 (`0x80` и нули);
 - `PadAuto` — процедура 3 (без дополнения для кратной длины, иначе процедура 2).
 
-`UnpadISO7816` не рассчитана на постоянное время: ошибка и время работы
-зависят от содержимого последнего блока. Не сообщайте вызывающей стороне,
-почему расшифрование не удалось, и проверяйте имитовставку до снятия
-дополнения (encrypt-then-MAC), иначе возможна атака padding oracle.
+`UnpadISO7816` просматривает последний блок без ветвлений и обращений к
+памяти по данным: время работы зависит только от длины входа. От padding
+oracle это само по себе не спасает: не сообщайте вызывающей стороне, почему
+расшифрование не удалось, и проверяйте имитовставку до снятия дополнения
+(encrypt-then-MAC).
 
 ## Какой режим выбрать
 
@@ -283,6 +318,7 @@ IV не секретен: его передают вместе с шифртек
 | `OFB` | шифрование (поток) | уникальный IV | не нужно | нет | Редко нужен; лучше CTR. Ошибки не распространяются, но режим строго последовательный. |
 | `CTR` | шифрование (поток) | уникальный ICN/счётчик | не нужно | да | По умолчанию для потоковых данных и произвольного доступа. Быстрый, но полностью податлив к подмене. |
 | `CTR-ACPKM` | шифрование (поток) + rekeying | уникальный ICN | не нужно | частично (внутри секции) | Длинные сообщения и потоки, где нужно ограничить объём данных на одном ключе. Дороже обычного CTR из-за ACPKM. |
+| `CTR/GCM/CBC/CFB/OMAC-ACPKM-Master` | то же, что базовый режим, + ключ каждой секции выводится из мастер-ключа | как у базового режима (CBC/CFB — IV ровно один блок) | CBC — нужно | как у базового | Когда нужна обратная стойкость ключей секций и мастер-ключ нигде не используется для данных напрямую. Дороже обычного ACPKM. |
 | `MGM` | AEAD | уникальный nonce размером с блок, старший бит 0 | не нужно | частично | Шифрование + имитозащита, в том числе для 64-битного блока. Хороший выбор в ГОСТ-системах. |
 | `GCM-ACPKM` | AEAD + rekeying | уникальный nonce 8…12 байт (по умолчанию 12) | не нужно | частично | Шифрование + имитозащита для 128-битного блока; GCM-профиль с обновлением ключа. |
 | `MAC` / `CMAC` | имитовставка | — | — | — | Только целостность и аутентичность. Не шифрует; применяется вместе с режимом шифрования. |
@@ -365,12 +401,20 @@ IV не секретен: его передают вместе с шифртек
 | `NewMGM(block cipher.Block, tagSize int) (cipher.AEAD, error)` | режим MGM |
 | `NewGCMACPKM(key []byte, sectionSize int) (cipher.AEAD, error)` | GCM-ACPKM для «Кузнечика» |
 | `NewGCMACPKMWith(newBlock func([]byte) (cipher.Block, error), key []byte, sectionSize, nonceSize, tagSize int) (cipher.AEAD, error)` | GCM-ACPKM для произвольного 128-битного шифра |
+| `MasterConfig` | параметры ACPKM-Master: `SectionSize` (N), `KeyFrequency` (T*), `NewBlock` |
+| `ACPKMMaster(key []byte, d, l int, cfg MasterConfig) ([]byte, error)` | вывод `l` порций ключевого материала по `d` байт |
+| `NewCTRACPKMMaster(key, icn []byte, cfg MasterConfig) (cipher.Stream, error)` | CTR-ACPKM-Master |
+| `NewGCMACPKMMaster(key []byte, nonceSize, tagSize int, cfg MasterConfig) (cipher.AEAD, error)` | GCM-ACPKM-Master |
+| `NewCBCACPKMMasterEncrypter` / `NewCBCACPKMMasterDecrypter` `(key, iv []byte, cfg MasterConfig) (cipher.BlockMode, error)` | CBC-ACPKM-Master |
+| `NewCFBACPKMMasterEncrypter` / `NewCFBACPKMMasterDecrypter` `(key, iv []byte, cfg MasterConfig) (cipher.Stream, error)` | CFB-ACPKM-Master |
+| `NewOMACACPKMMaster(key []byte, tagSize int, cfg MasterConfig) (hash.Hash, error)` | OMAC-ACPKM-Master |
 | `NewMAC(block cipher.Block, tagSize int) (hash.Hash, error)` | имитовставка OMAC1/CMAC |
 | `NewCMAC(block cipher.Block, tagSize int) (hash.Hash, error)` | псевдоним `NewMAC` |
 | `MACSum(block cipher.Block, data []byte, tagSize int) ([]byte, error)` | имитовставка за один вызов |
 | `PadZero`, `PadISO7816`, `PadAuto`, `UnpadISO7816` | процедуры дополнения ГОСТ Р 34.13-2015 |
-| `SectionSizeError`, `ICNError`, `TagSizeError`, `IVSizeError`, `MACSizeError` | ошибки параметров режимов |
+| `SectionSizeError`, `FrequencyError`, `ICNError`, `TagSizeError`, `IVSizeError`, `MACSizeError` | ошибки параметров режимов |
 | `ErrMGMOpen`, `ErrGCMACPKMOpen`, `ErrInvalidPadding` | ошибки аутентификации и дополнения |
+| `ErrCounterExhausted` | значение паники потоков CTR при исчерпании счётчика |
 
 `Encrypt` и `Decrypt` паникуют, если `src` или `dst` короче блока. Это
 требование интерфейса `cipher.Block`.
@@ -378,6 +422,20 @@ IV не секретен: его передают вместе с шифртек
 Шифр после создания не меняется, один экземпляр можно использовать из
 нескольких горутин. Ключ копировать и хранить отдельно не нужно: `NewCipher`
 и `NewCipherConstantTime` сразу разворачивают его в раундовые ключи.
+
+Режимы CTR, CTR-ACPKM и CTR-ACPKM-Master не дают счётчику переполниться:
+когда c-битный счётчик исчерпан (для ICN в 12 байт это 2³² блоков, около 64
+ГиБ), `XORKeyStream` паникует значением `ErrCounterExhausted`, а не повторяет
+гамму. Если сообщения могут быть такой длины, берите ICN короче.
+
+Режимы с перешифровкой ключа (ACPKM, ACPKM-Master) затирают ключевое
+расписание созданных ими самих шифров секций, как только переходят к
+следующей секции; AEAD дополнительно затирают всё выведенное по окончании
+каждого `Seal`/`Open` (OMAC — при смене секции и в `Reset`), а временные
+буфера MGM, GCM и CMAC зануляются после использования. Поэтому `NewBlock`/`newBlock` должен возвращать
+**новый** шифр при каждом вызове. Это best-effort: Go не гарантирует, что
+копии значений не остались в стеке или у GC, а шифр, который вы создали сами
+и передали в режим, затирать некому.
 
 Потоки `cipher.Stream` и объекты `cipher.AEAD` не безопасны для
 одновременного использования: для каждого сообщения создавайте новый
@@ -447,6 +505,14 @@ S-блок представлен в алгебраической нормаль
   `Y_i`, `H_i` и суммы;
 - MAC — RFC 4493 (AES-128) и тестовый пример ГОСТ Р 34.13-2015 для
   «Кузнечика», включая подключи `K1`, `K2`;
+- ACPKM-Master (CTR, GCM, CBC, CFB, OMAC) — RFC 8645, приложение A.2.2
+  (AES-256 и AES-192; ключевой материал и результаты всех пяти режимов,
+  `rfc8645_master_test.go`). Дополнительно — векторы из
+  `master_vectors_test.go`, сгенерированные независимым эталоном на Python
+  (`testdata/gen_master_vectors.py`, по тексту RFC 8645, раздел 6.3, на пакете
+  `cryptography`): AES-256, AES-128 и 3DES (блок 64 бита), сообщения разной
+  длины, включая неполные блоки и пересечение границ секций и смен
+  мастер-ключа;
 - ECB, CBC, CFB, OFB — приложение A ГОСТ Р 34.13-2015 для «Кузнечика»;
 - CTR — сравнение с независимой эталонной реализацией и с `crypto/cipher`;
 - CBC, CFB, OFB — дополнительно сравнение с `crypto/cipher` на AES и DES.
@@ -530,8 +596,10 @@ CTR-ACPKM работает почти так же быстро, как обыч�
 - `NewCTRACPKM` и `NewGCMACPKM` по умолчанию используют табличный шифр;
   безтабличный вариант подключается через `NewCTRACPKMWith` и
   `NewGCMACPKMWith`.
-- Не реализованы режимы с мастер-ключом из RFC 8645 (CTR-, GCM-, CBC-, CFB- и
-  OMAC-ACPKM-Master) и OMAC-ACPKM.
+- Не реализованы внешние механизмы RFC 8645 (раздел 5: ExtParallel*,
+  ExtSerial*, дерево ключей) и режимы с блоком 256 бит (GCM, OMAC).
+- Режимы ACPKM-Master не проверяют верхнюю границу длины сообщения `m_max` из
+  RFC отдельно: ограничением служит счётчик (`ErrCounterExhausted`).
 - `UnpadISO7816` не выполняется за постоянное время (см. выше).
 - Выполнение за постоянное время в `NewCipherConstantTime` обеспечено
   структурой кода, но Go формально его не гарантирует, а измерения времени

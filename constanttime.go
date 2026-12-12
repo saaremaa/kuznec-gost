@@ -294,6 +294,9 @@ func NewCipherTableFree(key []byte) (cipher.Block, error) {
 // BlockSize returns the cipher block size, BlockSize.
 func (c *kuznechikCT) BlockSize() int { return BlockSize }
 
+// wipe destroys the key schedule; see kuznechik.wipe.
+func (c *kuznechikCT) wipe() { *c = kuznechikCT{} }
+
 // Encrypt encrypts the first block of src into dst.  It panics if src or dst
 // is shorter than BlockSize.  dst and src may be the same slice.
 func (c *kuznechikCT) Encrypt(dst, src []byte) {

@@ -142,7 +142,9 @@ func (m *mgm) Open(dst, nonce, ciphertext, additionalData []byte) ([]byte, error
 
 	var want [16]byte
 	m.auth(want[:m.tagSize], ct, additionalData, nonce)
-	if subtle.ConstantTimeCompare(want[:m.tagSize], tag) != 1 {
+	ok := subtle.ConstantTimeCompare(want[:m.tagSize], tag) == 1
+	clear(want[:])
+	if !ok {
 		return nil, ErrMGMOpen
 	}
 
@@ -159,6 +161,8 @@ func (m *mgm) crypt(data, nonce []byte) {
 	}
 	n := m.blockSize
 	var y, ks [16]byte
+	defer clear(y[:])
+	defer clear(ks[:])
 	copy(y[:n], nonce)
 	y[0] &= 0x7f
 	m.block.Encrypt(y[:n], y[:n]) // Y_1 = E_K(0^1 || ICN)
@@ -187,6 +191,13 @@ func (m *mgm) auth(tag, ct, ad, nonce []byte) {
 	cBits := uint64(len(ct)) * 8
 
 	var z, h, sum, padded, lens, t [16]byte
+	defer func() {
+		clear(z[:])
+		clear(h[:])
+		clear(sum[:])
+		clear(padded[:])
+		clear(t[:])
+	}()
 
 	copy(z[:n], nonce)
 	z[0] |= 0x80

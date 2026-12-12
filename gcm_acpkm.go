@@ -16,12 +16,24 @@ var ErrGCMACPKMOpen = errors.New("kuznec: GCM-ACPKM authentication failed")
 // GOST R 34.13-2015 (RFC 8645, section 6.2.3).
 type gcmACPKM struct {
 	newBlock      func([]byte) (cipher.Block, error)
-	block         cipher.Block // initial key K, used for H and E_K(ICB_0)
-	key           []byte       // initial key K
+	block         cipher.Block // K (K^1 for the master variant): used for H and E_K(ICB_0)
+	key           []byte       // initial key K (not used by the master variant)
+	h             [16]byte     // hash subkey H = E_K(0^n), computed once
 	blockSize     int
 	sectionBlocks int
 	nonceSize     int
 	tagSize       int
+
+	// master is non-nil for GCM-ACPKM-Master: section keys then come from
+	// the ACPKM-Master key derivation instead of the ACPKM chain.
+	master *gcmMasterParams
+}
+
+// gcmMasterParams holds the ACPKM-Master parameters of a GCM-ACPKM-Master
+// instance.
+type gcmMasterParams struct {
+	key  []byte // master key K
+	freq int    // master key frequency T* in bytes
 }
 
 // NewGCMACPKM returns a cipher.AEAD implementing GCM-ACPKM with the Kuznyechik
@@ -74,7 +86,7 @@ func NewGCMACPKMWith(newBlock func([]byte) (cipher.Block, error), key []byte, se
 	if tagSize < 4 || tagSize > n {
 		return nil, TagSizeError(tagSize)
 	}
-	return &gcmACPKM{
+	a := &gcmACPKM{
 		newBlock:      newBlock,
 		block:         block,
 		key:           append([]byte(nil), key...),
@@ -82,7 +94,10 @@ func NewGCMACPKMWith(newBlock func([]byte) (cipher.Block, error), key []byte, se
 		sectionBlocks: sectionSize / n,
 		nonceSize:     nonceSize,
 		tagSize:       tagSize,
-	}, nil
+	}
+	var zero [16]byte
+	block.Encrypt(a.h[:], zero[:])
+	return a, nil
 }
 
 // NonceSize returns the required nonce (ICN) length in bytes.
@@ -134,24 +149,28 @@ func (g *gcmACPKM) icb0(nonce []byte) []byte {
 }
 
 // Seal encrypts and authenticates plaintext, authenticates additionalData,
-// and appends the result (ciphertext followed by the tag) to dst.
+// and appends the result (ciphertext followed by the tag) to dst.  dst and
+// plaintext must overlap exactly or not at all.
 func (g *gcmACPKM) Seal(dst, nonce, plaintext, additionalData []byte) []byte {
 	g.checkNonce(nonce)
 	g.checkSizesSeal(len(plaintext), len(additionalData))
 
+	ret, out := sliceForAppend(dst, len(plaintext)+g.tagSize)
+	ct := out[:len(plaintext)]
 	icb0 := g.icb0(nonce)
-	ct := g.gctr(icb0, plaintext)
-	tag := g.tag(icb0, additionalData, ct)
+	g.gctrTo(ct, icb0, plaintext)
 
-	ret, out := sliceForAppend(dst, len(ct)+g.tagSize)
-	copy(out, ct)
-	copy(out[len(ct):], tag)
+	var tag [16]byte
+	g.tagInto(&tag, icb0, additionalData, ct)
+	copy(out[len(ct):], tag[:g.tagSize])
+	clear(tag[:])
 	return ret
 }
 
 // Open verifies and decrypts ciphertext (ciphertext followed by the tag),
 // authenticates additionalData, and appends the plaintext to dst. If the tag
-// is invalid, Open returns ErrGCMACPKMOpen and leaves dst unchanged.
+// is invalid, Open returns ErrGCMACPKMOpen and leaves dst unchanged: nothing
+// is decrypted before the tag has been checked.
 func (g *gcmACPKM) Open(dst, nonce, ciphertext, additionalData []byte) ([]byte, error) {
 	g.checkNonce(nonce)
 	if len(ciphertext) < g.tagSize {
@@ -164,56 +183,88 @@ func (g *gcmACPKM) Open(dst, nonce, ciphertext, additionalData []byte) ([]byte, 
 	}
 
 	icb0 := g.icb0(nonce)
-	want := g.tag(icb0, additionalData, ct)
-	if subtle.ConstantTimeCompare(want, tag) != 1 {
+	var want [16]byte
+	g.tagInto(&want, icb0, additionalData, ct)
+	ok := subtle.ConstantTimeCompare(want[:g.tagSize], tag) == 1
+	clear(want[:])
+	if !ok {
 		return nil, ErrGCMACPKMOpen
 	}
 
-	pt := g.gctr(icb0, ct)
-	ret, out := sliceForAppend(dst, len(pt))
-	copy(out, pt)
+	ret, out := sliceForAppend(dst, len(ct))
+	g.gctrTo(out, icb0, ct)
 	return ret, nil
 }
 
-// tag computes MSB_t(E_K(ICB_0) xor GHASH(A, C)).
-func (g *gcmACPKM) tag(icb0, ad, ct []byte) []byte {
-	var h, ek, s [16]byte
-	var zero [16]byte
-	g.block.Encrypt(h[:], zero[:])
-	s = ghash(h[:], ad, ct)
-	g.block.Encrypt(ek[:], icb0)
-	for i := range ek {
-		ek[i] ^= s[i]
+// tagInto computes MSB_t(E_K(ICB_0) xor GHASH(A, C)) into the first tagSize
+// bytes of out.
+func (g *gcmACPKM) tagInto(out *[16]byte, icb0, ad, ct []byte) {
+	s := ghash(g.h[:], ad, ct)
+	g.block.Encrypt(out[:], icb0)
+	for i := range out {
+		out[i] ^= s[i]
 	}
-	return ek[:g.tagSize]
+	clear(s[:])
+}
+
+// sections returns the source of section ciphers for one message.  The
+// first section always uses g.block, which the source does not own.
+func (g *gcmACPKM) sections() sectionSource {
+	if g.master == nil {
+		return newACPKMChain(g.newBlock, g.key, g.block, false)
+	}
+	kdf, err := g.newMasterKDF()
+	if err != nil {
+		panic(err)
+	}
+	return &masterChain{
+		kdf:      kdf,
+		newBlock: g.newBlock,
+		keyLen:   len(g.master.key),
+		first:    g.block,
+	}
+}
+
+func (g *gcmACPKM) newMasterKDF() (*masterKDF, error) {
+	block0, err := checkNewBlock(g.newBlock(g.master.key))
+	if err != nil {
+		return nil, err
+	}
+	kdf, err := newMasterKDF(block0, g.newBlock, g.master.key, g.master.freq, len(g.master.key))
+	if err != nil {
+		wipeBlock(block0)
+		return nil, err
+	}
+	return kdf, nil
 }
 
 // gctr applies GCTR: counter mode with the counter incremented in its low c
-// bits and the key re-derived with ACPKM at every section boundary.
+// bits and the key re-derived at every section boundary.  It returns the
+// result in a new slice.
 func (g *gcmACPKM) gctr(icb0, data []byte) []byte {
 	out := make([]byte, len(data))
+	g.gctrTo(out, icb0, data)
+	return out
+}
+
+// gctrTo is gctr writing into out, which must be at least len(data) long and
+// may be the same slice as data.  It panics if a section key cannot be
+// derived.
+func (g *gcmACPKM) gctrTo(out, icb0, data []byte) {
 	if len(data) == 0 {
-		return out
+		return
 	}
-	block := g.block
-	key := g.key
+	src := g.sections()
+	defer src.close()
+	cursor := sectionCursor{src: src, sectionBlocks: g.sectionBlocks}
+
 	ctr := append([]byte(nil), icb0...)
 	var ks [16]byte
-	idx := 0
+	defer clear(ks[:])
 	for off := 0; off < len(data); {
-		if idx > 0 && idx%g.sectionBlocks == 0 {
-			nextKey, err := ACPKM(block, key)
-			if err != nil {
-				panic(err)
-			}
-			nextBlock, err := g.newBlock(nextKey)
-			if err != nil {
-				panic(err)
-			}
-			if nextBlock == nil {
-				panic("kuznec: GCM-ACPKM: block constructor returned nil")
-			}
-			key, block = nextKey, nextBlock
+		block, err := cursor.cipher()
+		if err != nil {
+			panic(err)
 		}
 		incCounter(ctr[g.nonceSize:])
 		block.Encrypt(ks[:], ctr)
@@ -225,9 +276,7 @@ func (g *gcmACPKM) gctr(icb0, data []byte) []byte {
 			out[off+i] = data[off+i] ^ ks[i]
 		}
 		off += m
-		idx++
 	}
-	return out
 }
 
 // ghash computes GHASH(A, C) as defined for GCM (RFC 8645, section 6.2.3).

@@ -1,6 +1,9 @@
 package kuznec
 
-import "errors"
+import (
+	"crypto/subtle"
+	"errors"
+)
 
 // ErrInvalidPadding is returned by UnpadISO7816 when the input does not end
 // with a valid ISO/IEC 7816-4 padding.
@@ -64,27 +67,32 @@ func PadAuto(data []byte, blockSize int) []byte {
 // len(data) is not a positive multiple of blockSize or the last block does not
 // contain a valid 0x80 || 0...0 padding.
 //
-// UnpadISO7816 does not run in constant time: whether it fails, and how long
-// it takes, depends on the contents of the last block.  Verify a MAC before
-// removing padding and do not reveal why decryption failed, otherwise the
-// caller is exposed to padding-oracle attacks.
+// The last block is examined without data-dependent branches or memory
+// accesses, so the running time depends only on len(data) and blockSize, not
+// on the padding.  That is not enough on its own to prevent padding-oracle
+// attacks: do not reveal why decryption failed, and verify a MAC before
+// removing padding.
 func UnpadISO7816(data []byte, blockSize int) ([]byte, error) {
 	checkBlockSize(blockSize)
 	if len(data) == 0 || len(data)%blockSize != 0 {
 		return nil, ErrInvalidPadding
 	}
 	last := data[len(data)-blockSize:]
-	idx := -1
-	for i := len(last) - 1; i >= 0; i-- {
-		if last[i] == 0x80 {
-			idx = i
-			break
-		}
-		if last[i] != 0 {
-			return nil, ErrInvalidPadding
-		}
+
+	var (
+		done    int // 1 once the 0x80 marker has been seen
+		invalid int // 1 if a byte other than 0x00 follows the marker position
+		idx     int // index of the marker within the last block
+	)
+	for i := blockSize - 1; i >= 0; i-- {
+		is80 := subtle.ConstantTimeByteEq(last[i], 0x80)
+		isZero := subtle.ConstantTimeByteEq(last[i], 0x00)
+		active := 1 ^ done // still scanning the zero tail
+		idx = subtle.ConstantTimeSelect(active&is80, i, idx)
+		invalid |= active & (1 ^ (is80 | isZero))
+		done |= is80
 	}
-	if idx < 0 {
+	if subtle.ConstantTimeEq(int32(done&(1^invalid)), 1) != 1 {
 		return nil, ErrInvalidPadding
 	}
 	return data[:len(data)-blockSize+idx], nil
