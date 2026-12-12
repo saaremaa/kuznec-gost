@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"log"
 
-	"git.klgd.su/krb/kuznec-gost"
+	"github.com/saaremaa/kuznec-gost"
 )
 
 // Ключ и блок из RFC 7801, раздел 5.

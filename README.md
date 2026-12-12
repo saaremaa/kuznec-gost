@@ -50,6 +50,97 @@
 ФСБ — нельзя; использовать как средство защиты в системах, где закон требует
 сертифицированных СЗИ, — нельзя.
 
+## Подключение как библиотеки
+
+Модуль называется `github.com/saaremaa/kuznec-gost`, пакет — `kuznec`.
+Внешних зависимостей нет, нужен Go 1.21 или новее.
+
+**Из GitHub:**
+
+```sh
+go get github.com/saaremaa/kuznec-gost@latest
+```
+
+Команда добавит модуль в `go.mod` вашего проекта. Фиксировать версию лучше
+тегом или коммитом: `go get github.com/saaremaa/kuznec-gost@<тег или хеш>`.
+
+**Из локальной копии** (например, из клона или распакованного архива), без
+сети:
+
+```sh
+# в go.mod вашего проекта
+go mod edit -require=github.com/saaremaa/kuznec-gost@v0.0.0
+go mod edit -replace=github.com/saaremaa/kuznec-gost=../kuznec-gost
+go mod tidy
+```
+
+Путь после `=` — каталог с `go.mod` пакета, относительный или абсолютный.
+
+**Импорт.** Имя пакета `kuznec`, отличается от последнего элемента пути,
+поэтому псевдоним необязателен, но делает код яснее:
+
+```go
+import kuznec "github.com/saaremaa/kuznec-gost"
+```
+
+**Минимальная программа** (шифрование и проверка целостности в одном вызове):
+
+```go
+package main
+
+import (
+	"crypto/cipher"
+	"crypto/rand"
+	"fmt"
+	"log"
+
+	kuznec "github.com/saaremaa/kuznec-gost"
+)
+
+func main() {
+	key := make([]byte, kuznec.KeySize)
+	if _, err := rand.Read(key); err != nil {
+		log.Fatal(err)
+	}
+	block, err := kuznec.NewCipher(key)
+	if err != nil {
+		log.Fatal(err)
+	}
+	aead, err := cipher.NewGCM(block)
+	if err != nil {
+		log.Fatal(err)
+	}
+	nonce := make([]byte, aead.NonceSize())
+	if _, err := rand.Read(nonce); err != nil {
+		log.Fatal(err)
+	}
+	sealed := aead.Seal(nil, nonce, []byte("привет"), nil)
+	plain, err := aead.Open(nil, nonce, sealed, nil)
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Printf("%s\n", plain)
+}
+```
+
+Типичный порядок работы с пакетом:
+
+1. Получите ключ из надёжного источника (`crypto/rand` или KDF от пароля) и
+   создайте шифр: `NewCipher(key)` или `NewCipherConstantTime(key)`.
+2. Либо передайте шифр в `crypto/cipher` (`NewGCM`, `NewCTR`, `NewCBCEncrypter`
+   и т. д.), либо используйте режимы ГОСТ из этого пакета (`NewMGM`,
+   `NewCTRACPKM`, `NewGCMACPKM`, режимы `*ACPKMMaster` и другие, см. ниже).
+3. Для каждого сообщения берите новый одноразовый `nonce`/IV; поток
+   `cipher.Stream` и режимы с состоянием создавайте заново на каждое
+   сообщение.
+4. Ошибки конструкторов (длина ключа, ICN, размер секции) возвращаются как
+   `error`; ошибки аутентификации — `ErrMGMOpen`, `ErrGCMACPKMOpen`.
+   Нарушение контракта при работе (неверная длина nonce, слишком короткий
+   буфер, исчерпание счётчика) — паника, как в стандартной библиотеке.
+
+Шифр после создания неизменяем и безопасен для одновременного использования
+из нескольких горутин; потоки, `BlockMode` и `hash.Hash` — нет.
+
 ## Использование
 
 ```go
@@ -57,7 +148,7 @@ import (
 	"crypto/cipher"
 	"crypto/rand"
 
-	kuznec "git.klgd.su/krb/kuznec-gost"
+	kuznec "github.com/saaremaa/kuznec-gost"
 )
 
 key := make([]byte, kuznec.KeySize) // 32 байта

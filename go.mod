@@ -1,3 +1,3 @@
-module git.klgd.su/krb/kuznec-gost
+module github.com/saaremaa/kuznec-gost
 
 go 1.21
