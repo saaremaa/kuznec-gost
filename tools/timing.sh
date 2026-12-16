@@ -28,6 +28,20 @@ if [ -n "${CPU:-}" ] && command -v taskset >/dev/null 2>&1; then
     PIN="taskset -c $CPU"
 fi
 
+# Record what the numbers were measured on.
+echo "== machine: $(uname -sr) $(uname -m)"
+if [ -r /proc/cpuinfo ]; then
+    echo "   cpu: $(grep -m1 'model name' /proc/cpuinfo | cut -d: -f2- | sed 's/^ *//')"
+    echo "   threads: $(grep -c '^processor' /proc/cpuinfo)"
+fi
+if [ -r /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor ]; then
+    echo "   governor: $(cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor)"
+fi
+if command -v systemd-detect-virt >/dev/null 2>&1; then
+    echo "   virtualization: $(systemd-detect-virt 2>/dev/null || true)"
+fi
+echo "   go: $(go version)"
+
 i=1
 while [ "$i" -le "$RUNS" ]; do
     echo "== прогон $i из $RUNS (N=$N${CPU:+, cpu $CPU})"
