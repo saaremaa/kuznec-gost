@@ -21,6 +21,7 @@ BIN="${TMPDIR:-/tmp}/ctcheck.$$"
 trap 'rm -f "$BIN" "$BIN".*.xml' EXIT
 CGO_ENABLED=0 "$GO" build -o "$BIN" ./tools/ctcheck
 echo "go: $("$GO" version)"
+echo "valgrind: $(valgrind --version 2>/dev/null || echo не найден)"
 
 # Среде выполнения Go под Valgrind нужно: один P, без сигналов асинхронного
 # прерывания, без параллельного GC.
