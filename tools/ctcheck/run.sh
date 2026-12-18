@@ -1,19 +1,26 @@
 #!/bin/sh
 # Проверка постоянства времени под Valgrind Memcheck (в духе ctgrind).
 #
-#   tools/ctcheck/run.sh            прогнать все цели и оценить их
+#   tools/ctcheck/run.sh            прогнать все цели и оценить их (около 2 минут)
 #   tools/ctcheck/run.sh magma-ct encrypt     одна цель, показать подробности
+#   GO=/usr/lib/go-1.23/bin/go tools/ctcheck/run.sh    другая версия Go
 #
-# Нужны: valgrind (3.20 или новее), python3, Go, машина amd64.
+# Нужны: valgrind (3.20 или новее), python3, Go, машина amd64 (на arm64
+# клиентский запрос написан, но не запускался: valgrind_arm64.s).
 # Ожидается: безтабличные варианты и UnpadISO7816 должны быть чистыми; табличные
 # шифры должны давать утечку (они индексируют таблицы секретными данными) - это
 # показывает, что метод видит то, что должен видеть.
 set -eu
 cd "$(dirname "$0")/../.."
 
+GO="${GO:-go}"
+# Не скачивать другой тулчейн: проверяется именно выбранная версия.
+export GOTOOLCHAIN=local
+
 BIN="${TMPDIR:-/tmp}/ctcheck.$$"
 trap 'rm -f "$BIN" "$BIN".*.xml' EXIT
-CGO_ENABLED=0 go build -o "$BIN" ./tools/ctcheck
+CGO_ENABLED=0 "$GO" build -o "$BIN" ./tools/ctcheck
+echo "go: $("$GO" version)"
 
 # Среде выполнения Go под Valgrind нужно: один P, без сигналов асинхронного
 # прерывания, без параллельного GC.
@@ -44,6 +51,19 @@ for c in kuznechik-ct magma-ct; do
 done
 run kuznechik-ct unpad clean   # аргумент с шифром игнорируется
 
+# Параллельные пути (горутины), Open, ACPKM и режимы ACPKM-Master.
+for c in kuznechik-ct magma-ct; do
+    for op in ecb-par cbc-dec-par ctr-par mgm-par mgm-open mgm-par-open \
+              acpkm ctr-acpkm ctr-master cbc-master-enc cbc-master-dec \
+              cfb-master-enc cfb-master-dec omac-master; do
+        run "$c" "$op" clean
+    done
+done
+# GCM-ACPKM определён только для 128-битного блока.
+for op in gcm-acpkm-seal gcm-acpkm-open gcm-master-seal; do
+    run kuznechik-ct "$op" clean
+done
+
 # Табличные шифры: они индексируют таблицы секретными данными, поэтому Memcheck
 # должен сообщить об этом. Это контроль, показывающий, что метод видит утечки.
 for c in kuznechik magma; do
@@ -56,6 +76,9 @@ for c in kuznechik magma; do
         fi
     done
 done
+# Контроль параллельных путей: утечка табличных шифров видна и в горутинах.
+run kuznechik ctr-par leak
+run magma mgm-par leak
 
 if [ "$fail" -ne 0 ]; then
     echo "ctcheck: НЕОЖИДАННЫЕ РЕЗУЛЬТАТЫ"

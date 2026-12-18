@@ -188,7 +188,7 @@ func (g *gcmACPKM) Open(dst, nonce, ciphertext, additionalData []byte) ([]byte, 
 	g.tagInto(&want, icb0, additionalData, ct)
 	ok := subtle.ConstantTimeCompare(want[:g.tagSize], tag) == 1
 	clear(want[:])
-	if !ok {
+	if !ok { // ctcheck:public исход проверки тега возвращается вызывающему коду
 		return nil, ErrGCMACPKMOpen
 	}
 

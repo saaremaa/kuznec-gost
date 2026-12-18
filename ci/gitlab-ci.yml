@@ -1,0 +1,64 @@
+# Шаблон для GitLab CI. Скопируйте в .gitlab-ci.yml в корне репозитория.
+#
+# Окружение то же, в котором проверялась матрица версий Go: ubuntu:24.04, Go из
+# пакетов golang-<версия>-go, valgrind 3.22. Если у вас другой образ, проверьте,
+# что в нём valgrind не старше 3.20, и прогоните tools/ctcheck/run.sh.
+#
+# Задание timing нужно запускать только на выделенном раннере (тег dedicated),
+# на котором в это время нет других заданий: общий раннер даёт шум, и тест
+# времени на нём показывает ложные утечки.
+
+stages: [check, constant-time, extra]
+
+variables:
+  GOTOOLCHAIN: local
+  DEBIAN_FRONTEND: noninteractive
+
+.matrix: &matrix
+  parallel:
+    matrix:
+      - GO_VERSION: ["1.21", "1.22", "1.23", "1.24", "1.25", "1.26"]
+  image: ubuntu:24.04
+
+.setup_go: &setup_go
+  - apt-get update -qq
+  - apt-get install -y -qq golang-${GO_VERSION}-go
+  - export PATH=/usr/lib/go-${GO_VERSION}/bin:$PATH
+  - go version
+
+check:
+  stage: check
+  <<: *matrix
+  script:
+    - *setup_go
+    - test -z "$(gofmt -l .)"
+    - go vet ./...
+    - go test -count=1 -race ./...
+
+constant-time:
+  stage: constant-time
+  <<: *matrix
+  script:
+    - *setup_go
+    - apt-get install -y -qq valgrind python3
+    - tools/ctcheck/run.sh
+
+gost-engine:
+  stage: extra
+  image: ubuntu:24.04
+  variables: { GO_VERSION: "1.25" }
+  script:
+    - *setup_go
+    - apt-get install -y -qq openssl libengine-gost-openssl gcc libssl-dev
+    - KUZNEC_GOST_ENGINE=1 go test -count=1 -run GostEngine -v .
+
+timing:
+  stage: extra
+  image: ubuntu:24.04
+  variables: { GO_VERSION: "1.25" }
+  tags: [dedicated]
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+  script:
+    - *setup_go
+    - CPU=2 tools/timing.sh

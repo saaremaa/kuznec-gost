@@ -7,8 +7,16 @@
 отслеживает, а стеки переключаются). Этот шум появляется и в кадрах самого
 пакета при каждом выделении памяти. Поэтому программа запускается дважды: с
 помеченным секретом (report.xml) и без пометок (--baseline). Ошибка считается
-находкой, только если её нет в базовом запуске и в её стеке есть функция
-проверяемого пакета: зависящее от секрета ветвление или адрес памяти в коде.
+находкой, только если выполнены все условия:
+  - её вид UninitCondition (ветвление или условная пересылка по секрету) или
+    UninitValue (адрес памяти по секрету): пометка «неопределённо» порождает
+    только такие ошибки, а InvalidRead/InvalidWrite (ложные «чтения ниже
+    указателя стека» при переключении стеков горутин; их набор меняется от
+    запуска к запуску) к секрету отношения не имеют;
+  - её нет в базовом запуске;
+  - в её стеке есть функция проверяемого пакета, а самый внутренний кадр не
+    в среде выполнения Go (шум рантайма), а в пакете или в стандартной
+    библиотеке, которую пакет вызывает на секретных данных.
 
 Использование: analyze.py report.xml [--baseline base.xml] [--expect leak|clean] [--show N]
 Код возврата: 0, если результат соответствует ожиданию, 1 иначе.
@@ -23,6 +31,12 @@ KINDS = {
     "UninitCondition": "branch or conditional move on a secret value",
     "UninitValue": "memory address computed from a secret value",
 }
+
+# Самый внутренний кадр находки должен быть в коде, который выполняет работу с
+# секретом: в пакете или в стандартной библиотеке, которую он вызывает. Кадры
+# runtime.* и ассемблерные заглушки рантайма (gosave_*, ...) - его собственный шум.
+CODE_PREFIXES = (PKG, "main.", "crypto/", "bytes.", "internal/bytealg.",
+                 "encoding/binary.", "math/bits.")
 
 
 def load(path):
@@ -70,6 +84,9 @@ def main():
     findings, noise, declassified = [], 0, 0
     for err in root.iter("error"):
         kind = err.findtext("kind", "")
+        if kind not in KINDS:  # InvalidRead и прочее: не связано с секретом
+            noise += 1
+            continue
         if signature(err) in known:
             noise += 1
             continue
@@ -78,7 +95,7 @@ def main():
             frames.append((fr.findtext("fn", "?"), fr.findtext("file", "?"),
                            fr.findtext("line", "0"), fr.findtext("dir", "")))
         in_pkg = [f for f in frames if f[0].startswith(PKG)]
-        if not in_pkg:
+        if not in_pkg or not frames[0][0].startswith(CODE_PREFIXES):
             noise += 1
             continue
         # Результат, который функция возвращает, открыт по её контракту.

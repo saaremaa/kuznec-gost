@@ -21,6 +21,13 @@
 //	           ecb, cbc-enc, cbc-dec, cfb-enc, cfb-dec, ofb, ctr, mac, mgm
 //	                     режим поверх шифра с секретным ключом и секретным
 //	                     сообщением (и секретными доп. данными для mgm)
+//	           ecb-par, cbc-dec-par, ctr-par, mgm-par, mgm-par-open
+//	                     параллельные пути (горутины) на 32 КиБ секретных данных
+//	           mgm-open  Seal и Open; исход проверки тега рассекречен
+//	           acpkm, ctr-acpkm                     преобразование ключа ACPKM, CTR-ACPKM
+//	           gcm-acpkm-seal, gcm-acpkm-open       GCM-ACPKM (только 128-битный блок)
+//	           ctr-master, cbc-master-enc, cbc-master-dec, cfb-master-enc,
+//	           cfb-master-dec, omac-master, gcm-master-seal   режимы ACPKM-Master
 //
 // Запускать через run.sh: он выставляет окружение, нужное среде выполнения Go
 // под Valgrind, и разбирает результат.
@@ -118,8 +125,11 @@ func main() {
 		runMode(name, op, newBlock)
 
 	default:
-		fmt.Fprintln(os.Stderr, "unknown operation", op)
-		os.Exit(2)
+		if !extraOps[op] {
+			fmt.Fprintln(os.Stderr, "unknown operation", op)
+			os.Exit(2)
+		}
+		runExtra(op, newBlock)
 	}
 	fmt.Println("done", name, op)
 }

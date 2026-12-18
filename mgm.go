@@ -147,7 +147,7 @@ func (m *mgm) Open(dst, nonce, ciphertext, additionalData []byte) ([]byte, error
 	m.auth(want[:m.tagSize], ct, additionalData, nonce)
 	ok := subtle.ConstantTimeCompare(want[:m.tagSize], tag) == 1
 	clear(want[:])
-	if !ok {
+	if !ok { // ctcheck:public исход проверки тега возвращается вызывающему коду
 		return nil, ErrMGMOpen
 	}
 

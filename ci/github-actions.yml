@@ -1,0 +1,50 @@
+# Шаблон для GitHub Actions и Gitea Actions. Скопируйте в
+# .github/workflows/ci.yml (Gitea: .gitea/workflows/ci.yml).
+#
+# Окружение то же, в котором проверялась матрица версий Go: Ubuntu 24.04, Go из
+# пакетов golang-<версия>-go, valgrind 3.22.
+#
+# Задание timing запускайте только на выделенном раннере (метка dedicated),
+# на котором нет других заданий: на общем раннере тест времени шумит.
+
+name: ci
+on:
+  push:
+  pull_request:
+  schedule:
+    - cron: "17 3 * * 1"   # по понедельникам: замер времени
+
+env:
+  GOTOOLCHAIN: local
+  DEBIAN_FRONTEND: noninteractive
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        go: ["1.21", "1.22", "1.23", "1.24", "1.25", "1.26"]
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq golang-${{ matrix.go }}-go valgrind python3
+      - run: echo "/usr/lib/go-${{ matrix.go }}/bin" >> "$GITHUB_PATH"
+      - run: go version && test -z "$(gofmt -l .)"
+      - run: go vet ./...
+      - run: go test -count=1 -race ./...
+      - run: tools/ctcheck/run.sh
+
+  gost-engine:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq golang-1.25-go openssl libengine-gost-openssl gcc libssl-dev
+      - run: echo "/usr/lib/go-1.25/bin" >> "$GITHUB_PATH"
+      - run: KUZNEC_GOST_ENGINE=1 go test -count=1 -run GostEngine -v .
+
+  timing:
+    if: github.event_name == 'schedule'
+    runs-on: [self-hosted, dedicated]
+    steps:
+      - uses: actions/checkout@v4
+      - run: CPU=2 tools/timing.sh

@@ -1,6 +1,6 @@
-//go:build !amd64
+//go:build !amd64 && !arm64
 
 package main
 
-func markSecret(b []byte) { panic("ctcheck needs amd64 and Valgrind") }
+func markSecret(b []byte) { panic("ctcheck нужны amd64 или arm64 и Valgrind") }
 func markPublic(b []byte) {}
