@@ -18,6 +18,12 @@ if [ -n "$bad" ]; then
     echo "не отформатировано:"; echo "$bad"; exit 1
 fi
 
+echo "== go build (в том числе для arm64)"
+# go vet не замечает функцию без тела (например, потерянный файл .s), а
+# компилятор замечает.
+go build ./...
+GOOS=linux GOARCH=arm64 go build ./...
+
 echo "== go vet"
 go vet ./...
 
