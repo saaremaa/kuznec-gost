@@ -4,15 +4,19 @@
 # Окружение то же, в котором проверялась матрица версий Go: Ubuntu 24.04, Go из
 # пакетов golang-<версия>-go, valgrind 3.22.
 #
-# Задание timing запускайте только на выделенном раннере (метка dedicated),
-# на котором нет других заданий: на общем раннере тест времени шумит.
+# Все задания, кроме timing, идут на раннерах, которые предоставляет GitHub
+# (для публичного репозитория бесплатно): никаких своих машин не нужно. В том
+# числе так выполняется сверка с gost-engine, которую негде поставить локально.
+#
+# Задание timing запускается вручную (Actions -> ci -> Run workflow) и только на
+# выделенном раннере с меткой dedicated, на котором нет других заданий: на
+# общем раннере тест времени шумит. Если такого раннера нет, не запускайте его.
 
 name: ci
 on:
   push:
   pull_request:
-  schedule:
-    - cron: "17 3 * * 1"   # по понедельникам: замер времени
+  workflow_dispatch:
 
 env:
   GOTOOLCHAIN: local
@@ -43,7 +47,7 @@ jobs:
       - run: KUZNEC_GOST_ENGINE=require go test -count=1 -run GostEngine -v .
 
   timing:
-    if: github.event_name == 'schedule'
+    if: github.event_name == 'workflow_dispatch'
     runs-on: [self-hosted, dedicated]
     steps:
       - uses: actions/checkout@v4

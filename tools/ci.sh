@@ -39,7 +39,21 @@ fi
 
 if [ "${1:-}" = full ]; then
     echo "== сверка с gost-engine"
-    KUZNEC_GOST_ENGINE=require go test -count=1 -run GostEngine -v .
+    # Без gost-engine на машине сверка пропускается, и это сказано явно.
+    # REQUIRE_ENGINE=1 делает отсутствие окружения ошибкой (так её запускает CI).
+    mode=1
+    [ -n "${REQUIRE_ENGINE:-}" ] && mode=require
+    if out="$(KUZNEC_GOST_ENGINE=$mode go test -count=1 -run GostEngine -v . 2>&1)"; then
+        if echo "$out" | grep -q -- '--- SKIP'; then
+            echo "ПРОПУЩЕНА: нет окружения gost-engine (openssl, gostprov.so, gcc). Сверка выполняется в CI;"
+            echo "REQUIRE_ENGINE=1 делает пропуск ошибкой."
+        else
+            echo "$out" | grep -E '^(ok|--- )'
+        fi
+    else
+        echo "$out"
+        exit 1
+    fi
     echo "== тест по времени"
     sh tools/timing.sh
 fi
