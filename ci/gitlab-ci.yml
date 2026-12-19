@@ -2,7 +2,7 @@
 #
 # Окружение то же, в котором проверялась матрица версий Go: ubuntu:24.04, Go из
 # пакетов golang-<версия>-go, valgrind 3.22. Если у вас другой образ, проверьте,
-# что в нём valgrind не старше 3.20, и прогоните tools/ctcheck/run.sh.
+# что в нём valgrind не старше 3.19, и прогоните tools/ctcheck/run.sh.
 #
 # Задание timing нужно запускать только на выделенном раннере (тег dedicated),
 # на котором в это время нет других заданий: общий раннер даёт шум, и тест
@@ -41,7 +41,7 @@ constant-time:
   script:
     - *setup_go
     - apt-get install -y -qq valgrind python3
-    - tools/ctcheck/run.sh
+    - sh tools/ctcheck/run.sh
 
 gost-engine:
   stage: extra
@@ -61,4 +61,4 @@ timing:
     - if: $CI_PIPELINE_SOURCE == "schedule"
   script:
     - *setup_go
-    - CPU=2 tools/timing.sh
+    - CPU=2 sh tools/timing.sh

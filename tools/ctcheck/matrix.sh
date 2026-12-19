@@ -24,7 +24,7 @@ summary=""
 for g in $GOS; do
     ver="$("$g" version | awk '{print $3}')"
     echo "=== $ver ($g)"
-    if GO="$g" tools/ctcheck/run.sh > "${TMPDIR:-/tmp}/ctcheck.matrix.$$.log" 2>&1; then
+    if GO="$g" sh tools/ctcheck/run.sh > "${TMPDIR:-/tmp}/ctcheck.matrix.$$.log" 2>&1; then
         res="OK"
     else
         res="НЕУДАЧА"

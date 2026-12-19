@@ -32,7 +32,7 @@ go test -count=1 -race ./...
 
 if command -v valgrind >/dev/null 2>&1; then
     echo "== постоянство времени под valgrind"
-    tools/ctcheck/run.sh
+    sh tools/ctcheck/run.sh
 else
     echo "== valgrind не найден: проверка постоянства времени пропущена"
 fi
@@ -41,5 +41,5 @@ if [ "${1:-}" = full ]; then
     echo "== сверка с gost-engine"
     KUZNEC_GOST_ENGINE=1 go test -count=1 -run GostEngine -v .
     echo "== тест по времени"
-    tools/timing.sh
+    sh tools/timing.sh
 fi

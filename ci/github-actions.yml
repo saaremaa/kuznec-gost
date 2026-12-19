@@ -32,7 +32,7 @@ jobs:
       - run: go version && test -z "$(gofmt -l .)"
       - run: go vet ./...
       - run: go test -count=1 -race ./...
-      - run: tools/ctcheck/run.sh
+      - run: sh tools/ctcheck/run.sh
 
   gost-engine:
     runs-on: ubuntu-24.04
@@ -47,4 +47,4 @@ jobs:
     runs-on: [self-hosted, dedicated]
     steps:
       - uses: actions/checkout@v4
-      - run: CPU=2 tools/timing.sh
+      - run: CPU=2 sh tools/timing.sh
