@@ -34,13 +34,25 @@ type gostEngine struct {
 	modules string
 }
 
+// gostUnavailable сообщает, что сверку с gost-engine выполнить нельзя. При
+// KUZNEC_GOST_ENGINE=1 тест пропускается, при KUZNEC_GOST_ENGINE=require
+// (так запускает tools/ci.sh full) это ошибка: иначе CI остаётся зелёным, ничего
+// не сверив.
+func gostUnavailable(t *testing.T, format string, args ...any) {
+	t.Helper()
+	if os.Getenv("KUZNEC_GOST_ENGINE") == "require" {
+		t.Fatalf("сверка с gost-engine потребована (KUZNEC_GOST_ENGINE=require), но недоступна: "+format, args...)
+	}
+	t.Skipf(format, args...)
+}
+
 func newGostEngine(t *testing.T) *gostEngine {
 	t.Helper()
 	if os.Getenv("KUZNEC_GOST_ENGINE") == "" {
 		t.Skip("set KUZNEC_GOST_ENGINE=1 to compare with gost-engine (needs openssl with the gost engine)")
 	}
 	if _, err := exec.LookPath("openssl"); err != nil {
-		t.Skip("openssl not found")
+		gostUnavailable(t, "openssl not found")
 	}
 	modules := os.Getenv("KUZNEC_OSSL_MODULES")
 	if modules == "" {
@@ -57,13 +69,15 @@ func newGostEngine(t *testing.T) *gostEngine {
 		}
 	}
 	if modules == "" {
-		t.Skip("gostprov.so not found (set KUZNEC_OSSL_MODULES)")
+		gostUnavailable(t, "gostprov.so not found: install gost-engine 3.x with the provider "+
+			"(Debian, Ubuntu: libengine-gost-openssl; check with: find / -name gostprov.so) "+
+			"or set KUZNEC_OSSL_MODULES")
 	}
 	g := &gostEngine{t: t, modules: modules}
 	// Убедиться, что engine действительно работает: стандартный вектор ECB.
 	got := g.enc("magma-ecb", g3413Key, nil, g3413Plain, false, "-nopad")
 	if !bytes.Equal(got, g3413ECB) {
-		t.Skipf("the gost engine does not reproduce the standard Magma ECB vector: %x", got)
+		gostUnavailable(t, "the gost engine does not reproduce the standard Magma ECB vector: %x", got)
 	}
 	return g
 }
@@ -269,12 +283,12 @@ func TestMagmaGostEngineMAC(t *testing.T) {
 func TestMagmaGostEngineMGM(t *testing.T) {
 	g := newGostEngine(t)
 	if _, err := exec.LookPath("gcc"); err != nil {
-		t.Skip("gcc not found; needed to build testdata/mgm_engine_helper.c")
+		gostUnavailable(t, "gcc not found; needed to build testdata/mgm_engine_helper.c")
 	}
 	helper := filepath.Join(t.TempDir(), "mgm_engine_helper")
 	build := exec.Command("gcc", "-O2", "-o", helper, filepath.Join("testdata", "mgm_engine_helper.c"), "-lcrypto")
 	if out, err := build.CombinedOutput(); err != nil {
-		t.Skipf("cannot build the MGM helper (libssl-dev missing?): %v\n%s", err, out)
+		gostUnavailable(t, "cannot build the MGM helper (libssl-dev missing?): %v\n%s", err, out)
 	}
 	run := func(args ...string) []byte {
 		cmd := exec.Command(helper, args...)

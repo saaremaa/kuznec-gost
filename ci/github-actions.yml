@@ -40,7 +40,7 @@ jobs:
       - uses: actions/checkout@v4
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq golang-1.25-go openssl libengine-gost-openssl gcc libssl-dev
       - run: echo "/usr/lib/go-1.25/bin" >> "$GITHUB_PATH"
-      - run: KUZNEC_GOST_ENGINE=1 go test -count=1 -run GostEngine -v .
+      - run: KUZNEC_GOST_ENGINE=require go test -count=1 -run GostEngine -v .
 
   timing:
     if: github.event_name == 'schedule'

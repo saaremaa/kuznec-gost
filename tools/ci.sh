@@ -39,7 +39,7 @@ fi
 
 if [ "${1:-}" = full ]; then
     echo "== сверка с gost-engine"
-    KUZNEC_GOST_ENGINE=1 go test -count=1 -run GostEngine -v .
+    KUZNEC_GOST_ENGINE=require go test -count=1 -run GostEngine -v .
     echo "== тест по времени"
     sh tools/timing.sh
 fi

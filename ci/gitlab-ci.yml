@@ -50,7 +50,7 @@ gost-engine:
   script:
     - *setup_go
     - apt-get install -y -qq openssl libengine-gost-openssl gcc libssl-dev
-    - KUZNEC_GOST_ENGINE=1 go test -count=1 -run GostEngine -v .
+    - KUZNEC_GOST_ENGINE=require go test -count=1 -run GostEngine -v .
 
 timing:
   stage: extra
