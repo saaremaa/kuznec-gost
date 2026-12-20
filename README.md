@@ -295,6 +295,17 @@ stream, err := kuznec.NewCTRACPKMWith(kuznec.NewCipherConstantTime, key, icn, 40
 stream, err := kuznec.NewCTRACPKMWith(aes.NewCipher, key, icn, 32)
 ```
 
+По умолчанию поток допускает счётчик целиком (n·2^c бит) и паникует с
+`ErrCounterExhausted` только при его переполнении. RFC 8645 даёт меньший
+предел `m_max = n·2^(c−1)` (старший бит счётчика остаётся нулевым). Если нужно
+соответствие RFC, добавьте опцию `WithRFC8645Limit`; при превышении предела
+поток паникует с `ErrMessageTooLong`, а на сообщения короче предела опция не
+влияет:
+
+```go
+stream, err := kuznec.NewCTRACPKM(key, icn, 4096, kuznec.WithRFC8645Limit())
+```
+
 ### MGM
 
 ```go
@@ -549,8 +560,9 @@ IV не секретен: его передают вместе с шифртек
 | `NewCFBDecrypter(block cipher.Block, iv []byte) (cipher.Stream, error)` | CFB, расшифрование |
 | `NewOFB(block cipher.Block, iv []byte) (cipher.Stream, error)` | режим OFB |
 | `NewCTR(block cipher.Block, icn []byte) (cipher.Stream, error)` | режим CTR ГОСТ Р 34.13-2015 |
-| `NewCTRACPKM(key, icn []byte, sectionSize int) (cipher.Stream, error)` | CTR-ACPKM для «Кузнечика» |
-| `NewCTRACPKMWith(newBlock func([]byte) (cipher.Block, error), key, icn []byte, sectionSize int) (cipher.Stream, error)` | CTR-ACPKM для произвольного блочного шифра |
+| `NewCTRACPKM(key, icn []byte, sectionSize int, opts ...CTRACPKMOption) (cipher.Stream, error)` | CTR-ACPKM для «Кузнечика» |
+| `NewCTRACPKMWith(newBlock func([]byte) (cipher.Block, error), key, icn []byte, sectionSize int, opts ...CTRACPKMOption) (cipher.Stream, error)` | CTR-ACPKM для произвольного блочного шифра |
+| `WithRFC8645Limit() CTRACPKMOption` | предел длины сообщения `m_max = n·2^(c−1)` из RFC 8645 для CTR-ACPKM (по умолчанию допускается счётчик целиком); при превышении `panic(ErrMessageTooLong)` |
 | `ACPKM(block cipher.Block, key []byte) ([]byte, error)` | преобразование ключа ACPKM |
 | `NewMGM(block cipher.Block, tagSize int) (cipher.AEAD, error)` | режим MGM |
 | `NewMGMParallel(block cipher.Block, tagSize, workers int) (cipher.AEAD, error)` | MGM, большие сообщения считаются на нескольких горутинах |
@@ -1067,10 +1079,9 @@ CTR-ACPKM работает почти так же быстро, как обыч�
   недостижима, для «Магмы» это 2^29 секций (при ключе 256 бит). Граница
   данных у CTR-Master (n·2^c бит) по-прежнему даёт `ErrCounterExhausted`;
   GCM-ACPKM-Master проверяет длину строже RFC (2^(c−1)−2 блоков).
-- CTR-ACPKM без Master допускает счётчик целиком (n·2^c бит), а RFC 8645
-  называет `m_max = n·2^(c−1)`. Поведение зафиксировано тестом
-  `TestCounterExhaustion`; приведение к RFC отложено (см. «План
-  развития»).
+- CTR-ACPKM без Master по умолчанию допускает счётчик целиком (n·2^c бит), а
+  RFC 8645 называет `m_max = n·2^(c−1)` (для 128-битного блока при c = 32 это
+  32 ГиБ вместо 64 ГиБ). Предел RFC включается опцией `WithRFC8645Limit`.
 - Постоянное время в `NewCipherConstantTime` и `NewMagmaConstantTime`
   подтверждено valgrind (нет ветвлений и адресов по секрету в шифрах и режимах
   поверх них; Go 1.22.2, amd64) и тестом времени, но это не доказательство: Go
@@ -1084,10 +1095,6 @@ CTR-ACPKM работает почти так же быстро, как обыч�
 
 ### Проверка и корректность
 
-- [ ] CTR-ACPKM без Master и `m_max`: RFC 8645 даёт `m_max = n·2^(c−1)`, пакет
-  разрешает счётчик целиком (n·2^c); поведение закреплено
-  `TestCounterExhaustion`. Решить, приводить ли к RFC (для 128-битного блока
-  при c = 32 это 32 ГиБ вместо 64 ГиБ).
 - [ ] Покрыть тестами ветви ошибок конструкторов Master (неверные параметры,
   отказ `NewBlock`).
 - [ ] OFB и CFB «Магмы» проверены только официальными векторами: у gost-engine

@@ -191,6 +191,12 @@ type ctrACPKM struct {
 	// нулевым. Поток останавливается там с ErrMessageTooLong, а не доходит до
 	// всех 2^{n/2} блоков.
 	keyStream bool
+
+	// rfcMax включает предел длины сообщения из RFC 8645 для обычного
+	// CTR-ACPKM: m_max = n*2^(c-1) бит, то есть старший бит счётчика остаётся
+	// нулевым (WithRFC8645Limit). По умолчанию пакет допускает счётчик целиком
+	// (n*2^c бит).
+	rfcMax bool
 }
 
 // NewCTRACPKM возвращает cipher.Stream, реализующий режим шифрования
@@ -213,8 +219,31 @@ type ctrACPKM struct {
 // используйте уникальный ICN для каждого сообщения, шифруемого одним ключом.
 // Поток паникует с ErrCounterExhausted вместо того, чтобы позволить счётчику
 // завернуться.
-func NewCTRACPKM(key, icn []byte, sectionSize int) (cipher.Stream, error) {
-	return NewCTRACPKMWith(NewCipher, key, icn, sectionSize)
+//
+// Необязательные параметры opts: WithRFC8645Limit.
+func NewCTRACPKM(key, icn []byte, sectionSize int, opts ...CTRACPKMOption) (cipher.Stream, error) {
+	return NewCTRACPKMWith(NewCipher, key, icn, sectionSize, opts...)
+}
+
+// CTRACPKMOption - необязательный параметр NewCTRACPKM и NewCTRACPKMWith.
+type CTRACPKMOption func(*ctrACPKMOptions)
+
+type ctrACPKMOptions struct{ rfcMax bool }
+
+// WithRFC8645Limit ограничивает длину сообщения пределом из RFC 8645:
+// m_max = n*2^(c-1) бит, где n - размер блока, а c - число бит счётчика
+// (c = 8*(n - len(ICN))). Это половина пространства счётчика: старший бит
+// счётчика остаётся нулевым, чтобы входы блочного шифра в данных не совпали со
+// входами преобразования ключа ACPKM (в D_i старший бит каждого октета равен
+// единице). Для 128-битного блока и c = 32 это 32 ГиБ.
+//
+// Без этой опции пакет допускает счётчик целиком (n*2^c бит, вдвое больше) и
+// паникует с ErrCounterExhausted только при его переполнении. С опцией при
+// превышении предела поток паникует с ErrMessageTooLong. Опция нужна тем, кому
+// требуется точное соответствие RFC 8645; на сообщения короче предела она не
+// влияет.
+func WithRFC8645Limit() CTRACPKMOption {
+	return func(o *ctrACPKMOptions) { o.rfcMax = true }
 }
 
 // NewCTRACPKMWith аналогична NewCTRACPKM, но использует newBlock для создания
@@ -223,7 +252,7 @@ func NewCTRACPKM(key, icn []byte, sectionSize int) (cipher.Stream, error) {
 // секций выводятся с помощью ACPKM и также передаются в newBlock. newBlock
 // должна возвращать новый шифр при каждом вызове: поток зачищает шифры, с
 // которыми закончил работу.
-func NewCTRACPKMWith(newBlock func([]byte) (cipher.Block, error), key, icn []byte, sectionSize int) (cipher.Stream, error) {
+func NewCTRACPKMWith(newBlock func([]byte) (cipher.Block, error), key, icn []byte, sectionSize int, opts ...CTRACPKMOption) (cipher.Stream, error) {
 	if newBlock == nil {
 		return nil, errors.New("kuznec: NewCTRACPKMWith: nil block constructor")
 	}
@@ -234,12 +263,19 @@ func NewCTRACPKMWith(newBlock func([]byte) (cipher.Block, error), key, icn []byt
 	if err != nil {
 		return nil, err
 	}
+	var o ctrACPKMOptions
+	for _, opt := range opts {
+		if opt != nil {
+			opt(&o)
+		}
+	}
 	src := newACPKMChain(newBlock, key, block, true)
 	s, err := newCTRACPKMStream(src, block.BlockSize(), icn, sectionSize)
 	if err != nil {
 		src.close()
 		return nil, err
 	}
+	s.rfcMax = o.rfcMax
 	return s, nil
 }
 
@@ -327,7 +363,7 @@ func (s *ctrACPKM) xor(dst, src []byte) error {
 
 func (s *ctrACPKM) nextBlock() error {
 	if s.exhausted {
-		if s.keyStream {
+		if s.keyStream || s.rfcMax {
 			return ErrMessageTooLong
 		}
 		return ErrCounterExhausted
@@ -338,7 +374,7 @@ func (s *ctrACPKM) nextBlock() error {
 	}
 	block.Encrypt(s.buf, s.ctr)
 	s.exhausted = incCounter(s.ctr[s.incStart:])
-	if s.keyStream && s.ctr[s.incStart]&0x80 != 0 {
+	if (s.keyStream || s.rfcMax) && s.ctr[s.incStart]&0x80 != 0 {
 		s.exhausted = true
 	}
 	return nil
