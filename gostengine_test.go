@@ -24,8 +24,9 @@ import (
 // KUZNEC_OSSL_MODULES переопределяет каталог с gostprov.so.
 //
 // gost-engine поддерживает Magma в ECB, CBC, CTR, CTR-ACPKM, OMAC (magma-mac) и
-// MGM. В нём нет Magma OFB или CFB; они покрыты официальными тестовыми
-// векторами в magma_vectors_test.go. Тесты используют случайные ключи и
+// MGM. В нём нет Magma OFB или CFB; они покрыты официальными векторами,
+// сверкой с refCFB/refOFB и векторами gostcrypto (magma_feedback_test.go и
+// magma_feedback_vectors_test.go). Тесты используют случайные ключи и
 // сообщения с фиксированным начальным значением (seed), включая длины, не
 // кратные размеру блока.
 
