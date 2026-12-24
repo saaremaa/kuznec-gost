@@ -688,7 +688,7 @@ func TestCounterExhaustion(t *testing.T) {
 	})
 
 	t.Run("CTR-ACPKM", func(t *testing.T) {
-		st, err := NewCTRACPKM(key, make([]byte, 12), 64)
+		st, err := NewCTRACPKM(key, make([]byte, 12), 64, WithFullCounter())
 		if err != nil {
 			t.Fatal(err)
 		}

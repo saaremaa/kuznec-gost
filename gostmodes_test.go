@@ -338,7 +338,8 @@ func TestGOSTModesErrors(t *testing.T) {
 		if _, err := NewCBCEncrypter(block, make([]byte, n)); !errors.As(err, new(IVSizeError)) {
 			t.Errorf("CBC IV size %d: err = %v, want IVSizeError", n, err)
 		}
-		if _, err := NewCFBEncrypter(block, make([]byte, n)); !errors.As(err, new(IVSizeError)) {
+		// CFB принимает любой регистр m >= n.
+		if _, err := NewCFBEncrypter(block, make([]byte, n)); n < BlockSize && !errors.As(err, new(IVSizeError)) {
 			t.Errorf("CFB IV size %d: err = %v, want IVSizeError", n, err)
 		}
 		if _, err := NewOFB(block, make([]byte, n)); !errors.As(err, new(IVSizeError)) {

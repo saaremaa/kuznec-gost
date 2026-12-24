@@ -18,11 +18,13 @@ if [ -n "$bad" ]; then
     echo "не отформатировано:"; echo "$bad"; exit 1
 fi
 
-echo "== go build (в том числе для arm64)"
+echo "== go build (linux, windows, darwin; amd64 и arm64)"
 # go vet не замечает функцию без тела (например, потерянный файл .s), а
 # компилятор замечает.
 go build ./...
-GOOS=linux GOARCH=arm64 go build ./...
+for target in linux/arm64 windows/amd64 windows/arm64 darwin/amd64 darwin/arm64; do
+    GOOS=${target%/*} GOARCH=${target#*/} go build ./...
+done
 
 echo "== go vet"
 go vet ./...

@@ -20,7 +20,7 @@ var ErrCounterExhausted = errors.New("kuznec: CTR counter exhausted (message too
 // m_max = N * (n * 2^{n/2-1} / d) бит (d - ключевой материал одной секции:
 // k бит или k+n бит для OMAC-ACPKM-Master). Это другое условие, нежели
 // ErrCounterExhausted, которое относится к счётчику данных.
-var ErrMessageTooLong = errors.New("kuznec: message longer than the maximum m_max of the ACPKM-Master mode (RFC 8645, section 6.3.1)")
+var ErrMessageTooLong = errors.New("kuznec: message longer than the maximum m_max of the re-keying mode (RFC 8645)")
 
 // FrequencyError возвращается конструкторами ACPKM-Master, когда частота
 // мастер-ключа T* не является положительным кратным как размера блока, так и

@@ -13,7 +13,7 @@ import (
 var ErrGCMACPKMOpen = errors.New("kuznec: GCM-ACPKM authentication failed")
 
 // gcmACPKM реализует режим аутентифицированного шифрования GCM-ACPKM из
-// ГОСТ Р 34.13-2015 (RFC 8645, раздел 6.2.3).
+// RFC 8645, раздел 6.2.3 (в ГОСТ 34.13 этого режима нет).
 type gcmACPKM struct {
 	newBlock      func([]byte) (cipher.Block, error)
 	block         cipher.Block // K (K^1 для варианта Master): используется для H и E_K(ICB_0)
@@ -74,17 +74,8 @@ func NewGCMACPKMWith(newBlock func([]byte) (cipher.Block, error), key []byte, se
 		return nil, errors.New("kuznec: NewGCMACPKMWith: block constructor returned nil")
 	}
 	n := block.BlockSize()
-	if n != 16 {
-		return nil, errors.New("kuznec: NewGCMACPKM: only 128-bit block ciphers are supported")
-	}
-	if sectionSize <= 0 || sectionSize%n != 0 {
-		return nil, SectionSizeError(sectionSize)
-	}
-	if nonceSize < n/2 || nonceSize > 3*n/4 {
-		return nil, ICNError(nonceSize)
-	}
-	if tagSize < 4 || tagSize > n {
-		return nil, TagSizeError(tagSize)
+	if err := checkGCMParams("NewGCMACPKM", n, sectionSize, nonceSize, tagSize); err != nil {
+		return nil, err
 	}
 	a := &gcmACPKM{
 		newBlock:      newBlock,
@@ -101,6 +92,21 @@ func NewGCMACPKMWith(newBlock func([]byte) (cipher.Block, error), key []byte, se
 }
 
 // NonceSize возвращает требуемую длину nonce (ICN) в байтах.
+// checkGCMParams проверяет параметры GCM-ACPKM и GCM-ACPKM-Master.
+func checkGCMParams(name string, n, sectionSize, nonceSize, tagSize int) error {
+	switch {
+	case n != 16:
+		return errors.New("kuznec: " + name + ": only 128-bit block ciphers are supported")
+	case sectionSize <= 0 || sectionSize%n != 0:
+		return SectionSizeError(sectionSize)
+	case nonceSize < n/2 || nonceSize > 3*n/4:
+		return ICNError(nonceSize)
+	case tagSize < 4 || tagSize > n:
+		return TagSizeError(tagSize)
+	}
+	return nil
+}
+
 func (g *gcmACPKM) NonceSize() int { return g.nonceSize }
 
 // Overhead возвращает длину тега в байтах.
@@ -281,40 +287,10 @@ func (g *gcmACPKM) gctrTo(out, icb0, data []byte) {
 
 // ghash вычисляет GHASH(A, C) в соответствии с определением GCM (RFC 8645, раздел 6.2.3).
 func ghash(h, a, c []byte) [16]byte {
-	var y, pad [16]byte
+	var y [16]byte
 	aLen, cLen := len(a), len(c)
-
-	for len(a) >= 16 {
-		for i := 0; i < 16; i++ {
-			y[i] ^= a[i]
-		}
-		gcmMul(&y, &y, (*[16]byte)(h))
-		a = a[16:]
-	}
-	if len(a) > 0 {
-		clear(pad[:])
-		copy(pad[:], a)
-		for i := 0; i < 16; i++ {
-			y[i] ^= pad[i]
-		}
-		gcmMul(&y, &y, (*[16]byte)(h))
-	}
-
-	for len(c) >= 16 {
-		for i := 0; i < 16; i++ {
-			y[i] ^= c[i]
-		}
-		gcmMul(&y, &y, (*[16]byte)(h))
-		c = c[16:]
-	}
-	if len(c) > 0 {
-		clear(pad[:])
-		copy(pad[:], c)
-		for i := 0; i < 16; i++ {
-			y[i] ^= pad[i]
-		}
-		gcmMul(&y, &y, (*[16]byte)(h))
-	}
+	ghashUpdate(&y, (*[16]byte)(h), a)
+	ghashUpdate(&y, (*[16]byte)(h), c)
 
 	var lens [16]byte
 	binary.BigEndian.PutUint64(lens[0:8], uint64(aLen)*8)
@@ -324,6 +300,15 @@ func ghash(h, a, c []byte) [16]byte {
 	}
 	gcmMul(&y, &y, (*[16]byte)(h))
 	return y
+}
+
+// ghashUpdate впитывает data в y, дополняя последний неполный блок нулями.
+func ghashUpdate(y, h *[16]byte, data []byte) {
+	for len(data) > 0 {
+		n := subtle.XORBytes(y[:], y[:], data) // не больше len(y)
+		gcmMul(y, y, h)
+		data = data[n:]
+	}
 }
 
 // gcmMul устанавливает dst = x*y в GF(2^128) по определению GCM: левый бит блока

@@ -6,11 +6,14 @@
 Go 1.21 или новее.
 
 Шифр отдаётся как `cipher.Block`, поэтому работает с любыми режимами из
-`crypto/cipher` (GCM, CTR, CBC и т.д.). Дополнительно реализованы режимы
-ГОСТ Р 34.13-2015: ECB, CBC, CFB, OFB, CTR, CTR-ACPKM (RFC 8645), MGM
-(RFC 9058), GCM-ACPKM (RFC 8645), режимы RFC 8645 с мастер-ключом
-(CTR-, GCM-, CBC-, CFB-, OMAC-ACPKM-Master) и выработка имитовставки
-(MAC/CMAC), а также процедуры дополнения из стандарта.
+`crypto/cipher` (GCM, CTR, CBC и т.д.). Дополнительно реализованы:
+
+- режимы ГОСТ Р 34.13-2015: ECB, CBC, CFB, OFB, CTR, MAC и процедуры
+  дополнения;
+- CTR-ACPKM и MGM (ГОСТ 34.13-2018 с изменением N 1; в России также
+  Р 1323565.1.017-2018 и Р 1323565.1.026-2019);
+- из RFC 8645, вне ГОСТ 34.13: GCM-ACPKM, режимы с мастер-ключом (CTR-, GCM-,
+  CBC-, CFB-, OMAC-ACPKM-Master) и внешняя смена ключа.
 
 У каждого шифра два варианта:
 
@@ -295,16 +298,38 @@ stream, err := kuznec.NewCTRACPKMWith(kuznec.NewCipherConstantTime, key, icn, 40
 stream, err := kuznec.NewCTRACPKMWith(aes.NewCipher, key, icn, 32)
 ```
 
-По умолчанию поток допускает счётчик целиком (n·2^c бит) и паникует с
-`ErrCounterExhausted` только при его переполнении. RFC 8645 даёт меньший
-предел `m_max = n·2^(c−1)` (старший бит счётчика остаётся нулевым). Если нужно
-соответствие RFC, добавьте опцию `WithRFC8645Limit`; при превышении предела
-поток паникует с `ErrMessageTooLong`, а на сообщения короче предела опция не
-влияет:
+Длина сообщения ограничена пределом стандарта `m_max = n·2^(c−1)` бит (ГОСТ
+34.13, 5.7.1; RFC 8645, 6.2.2); при превышении поток паникует с
+`ErrMessageTooLong`. Прежние версии допускали счётчик целиком; чтобы
+расшифровать такие данные длиннее предела, есть `WithFullCounter()`
+(стандарту это не соответствует):
 
 ```go
-stream, err := kuznec.NewCTRACPKM(key, icn, 4096, kuznec.WithRFC8645Limit())
+stream, err := kuznec.NewCTRACPKM(key, icn, 4096, kuznec.WithFullCounter())
 ```
+
+### Параметр s: CTR, OFB, CFB
+
+ГОСТ задаёт длину блока гаммы `s` (0 < s ≤ n). Обычные конструкторы
+используют `s = n`. Меньшие значения, кратные 8 битам, дают `NewCTRSegment`,
+`NewOFBSegment`, `NewCFBSegmentEncrypter` и `NewCFBSegmentDecrypter`; `s`
+задаётся в байтах. Они вызывают шифр раз на `s` байт и соответственно
+медленнее. Регистр CFB может иметь любую длину `m ≥ n`.
+
+```go
+stream, err := kuznec.NewCFBSegmentEncrypter(block, iv, 8) // s = 64 бита
+```
+
+### Внешняя смена ключа (RFC 8645, раздел 5)
+
+```go
+keys, err := kuznec.ExtParallelC(kuznec.NewCipher, key, 16)
+keys, err = kuznec.ExtSerialH(sha256.New, key, []byte("label1"), []byte("label2"), 16)
+```
+
+Пример `ExtParallelC` в приложении A.1.1 RFC 8645 посчитан со счётчиком от
+`Vec_n(1)`, а формула раздела 5.2.1 начинает с `Vec_n(0)`. Пакет следует
+формуле. Перед обменом с другой реализацией проверьте, что делает она.
 
 ### MGM
 
@@ -560,9 +585,13 @@ IV не секретен: его передают вместе с шифртек
 | `NewCFBDecrypter(block cipher.Block, iv []byte) (cipher.Stream, error)` | CFB, расшифрование |
 | `NewOFB(block cipher.Block, iv []byte) (cipher.Stream, error)` | режим OFB |
 | `NewCTR(block cipher.Block, icn []byte) (cipher.Stream, error)` | режим CTR ГОСТ Р 34.13-2015 |
+| `NewCTRSegment`, `NewOFBSegment` `(block, iv []byte, s int)` | CTR и OFB с параметром `s` |
+| `NewCFBSegmentEncrypter` / `NewCFBSegmentDecrypter` `(block, iv []byte, s int)` | CFB с параметром `s` |
+| `ExtParallelC`, `ExtSerialC`, `ExtParallelH`, `ExtSerialH` | внешняя смена ключа, RFC 8645, раздел 5 |
+| `WithFullCounter() CTRACPKMOption` | снимает предел длины CTR-ACPKM (не по стандарту) |
 | `NewCTRACPKM(key, icn []byte, sectionSize int, opts ...CTRACPKMOption) (cipher.Stream, error)` | CTR-ACPKM для «Кузнечика» |
 | `NewCTRACPKMWith(newBlock func([]byte) (cipher.Block, error), key, icn []byte, sectionSize int, opts ...CTRACPKMOption) (cipher.Stream, error)` | CTR-ACPKM для произвольного блочного шифра |
-| `WithRFC8645Limit() CTRACPKMOption` | предел длины сообщения `m_max = n·2^(c−1)` из RFC 8645 для CTR-ACPKM (по умолчанию допускается счётчик целиком); при превышении `panic(ErrMessageTooLong)` |
+| `WithRFC8645Limit() CTRACPKMOption` | предел `m_max = n·2^(c−1)`; действует по умолчанию |
 | `ACPKM(block cipher.Block, key []byte) ([]byte, error)` | преобразование ключа ACPKM |
 | `NewMGM(block cipher.Block, tagSize int) (cipher.AEAD, error)` | режим MGM |
 | `NewMGMParallel(block cipher.Block, tagSize, workers int) (cipher.AEAD, error)` | MGM, большие сообщения считаются на нескольких горутинах |
@@ -1093,8 +1122,12 @@ CTR-ACPKM работает почти так же быстро, как обыч�
   `PadAuto`). ECB не следует использовать для данных длиннее одного блока.
 - GCM-ACPKM поддерживает только 128-битные блочные шифры; как и любой AEAD,
   он требует уникального nonce для каждого сообщения при одном ключе.
-- Не реализованы внешние механизмы RFC 8645 (раздел 5: ExtParallel*,
-  ExtSerial*, дерево ключей) и режимы с блоком 256 бит (GCM, OMAC).
+- Из внешних механизмов RFC 8645 не реализовано дерево ключей. Официальным
+  вектором проверен только `ExtParallelC`; `ExtSerialC`, `ExtParallelH` и
+  `ExtSerialH` сверены с независимой реализацией на Python.
+- Не реализованы режимы с блоком 256 бит (GCM, OMAC).
+- Параметры `s` стандарта задаются только целыми байтами, как и длина
+  имитовставки.
 - Режимы ACPKM-Master (CTR, CBC, CFB, OMAC) ограничивают длину сообщения по
   RFC 8645, раздел 6.3.1: суммарный ключевой материал не больше
   n·2^(n/2−1) бит, то есть половина пространства счётчика генератора ключей.
@@ -1102,9 +1135,6 @@ CTR-ACPKM работает почти так же быстро, как обыч�
   недостижима, для «Магмы» это 2^29 секций (при ключе 256 бит). Граница
   данных у CTR-Master (n·2^c бит) по-прежнему даёт `ErrCounterExhausted`;
   GCM-ACPKM-Master проверяет длину строже RFC (2^(c−1)−2 блоков).
-- CTR-ACPKM без Master по умолчанию допускает счётчик целиком (n·2^c бит), а
-  RFC 8645 называет `m_max = n·2^(c−1)` (для 128-битного блока при c = 32 это
-  32 ГиБ вместо 64 ГиБ). Предел RFC включается опцией `WithRFC8645Limit`.
 - Постоянное время в `NewCipherConstantTime` и `NewMagmaConstantTime`, включая
   параллельные режимы и ACPKM, подтверждено valgrind (список версий и проверок -
   в разделе «Постоянство времени: valgrind (ctgrind)») и тестом времени, но это
@@ -1141,8 +1171,7 @@ CTR-ACPKM работает почти так же быстро, как обыч�
 
 ### Функциональность
 
-- [ ] Внешние механизмы RFC 8645, раздел 5 (ExtParallel\*, ExtSerial\*, дерево
-  ключей).
+- [ ] Дерево ключей из RFC 8645, раздел 5.2.3.
 - [ ] Выработка и защита ключа по Р 1323565.1.017-2018 (KExp15, KImp15) и KDF:
   нужна хеш-функция «Стрибог», которой в пакете нет, поэтому отдельный пакет
   или зависимость.
@@ -1150,11 +1179,8 @@ CTR-ACPKM работает почти так же быстро, как обыч�
 
 ### Процесс и сопровождение
 
-- [ ] CI: `gofmt`, `go vet`, тесты с `-race`, сборка под Windows, Linux и macOS
-  на amd64 и arm64, бенчмарки с `benchstat` и проверкой регрессий скорости и
-  аллокаций.
-- [ ] Версионирование и теги (`v0.x`, затем `v1`), `CHANGELOG.md`,
-  `SECURITY.md` с порядком сообщения об уязвимостях.
+- [ ] CI: бенчмарки с `benchstat` и проверкой регрессий скорости и аллокаций.
+- [ ] Теги версий (`v0.x`, затем `v1`).
 
 ## Лицензия
 

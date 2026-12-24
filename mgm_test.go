@@ -194,10 +194,13 @@ func TestMGMNonceValidation(t *testing.T) {
 		}()
 		func() {
 			defer func() {
-				if recover() == nil {
+				if recover() == nil && tc.name != "high bit" {
 					t.Errorf("%s nonce: Open did not panic", tc.name)
 				}
 			}()
+			if tc.name == "high bit" {
+				return // Open возвращает ошибку, см. TestMGMOpenHighBitNonce
+			}
 			aead.Open(nil, tc.nonce, make([]byte, aead.Overhead()), nil)
 		}()
 	}

@@ -36,6 +36,10 @@ jobs:
       - run: go version && test -z "$(gofmt -l .)"
       - run: go vet ./...
       - run: go test -count=1 -race ./...
+      - run: |
+          for target in linux/arm64 windows/amd64 windows/arm64 darwin/amd64 darwin/arm64; do
+            GOOS=${target%/*} GOARCH=${target#*/} go build ./...
+          done
       - run: sh tools/ctcheck/run.sh
 
   gost-engine:

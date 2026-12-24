@@ -22,7 +22,7 @@ func (e TagSizeError) Error() string {
 }
 
 // mgm реализует многочленный режим Галуа (Multilinear Galois Mode, MGM)
-// из RFC 9058 / ГОСТ Р 34.13-2015.
+// из RFC 9058 (ГОСТ 34.13-2018, изменение N 1; Р 1323565.1.026-2019).
 type mgm struct {
 	block     cipher.Block
 	blockSize int
@@ -77,10 +77,14 @@ func (m *mgm) maxBytes() uint64 {
 	return uint64(1) << uint(m.blockSize*4-3)
 }
 
-func (m *mgm) checkNonce(nonce []byte) {
+func (m *mgm) checkNonceSize(nonce []byte) {
 	if len(nonce) != m.blockSize {
 		panic("kuznec: MGM: nonce must be " + strconv.Itoa(m.blockSize) + " bytes")
 	}
+}
+
+func (m *mgm) checkNonce(nonce []byte) {
+	m.checkNonceSize(nonce)
 	if nonce[0]&0x80 != 0 {
 		panic("kuznec: MGM: nonce must have its high bit clear")
 	}
@@ -133,8 +137,10 @@ func (m *mgm) Seal(dst, nonce, plaintext, additionalData []byte) []byte {
 // открытый текст к dst. Если тег неверен, Open возвращает ErrMGMOpen и
 // оставляет dst без изменений.
 func (m *mgm) Open(dst, nonce, ciphertext, additionalData []byte) ([]byte, error) {
-	m.checkNonce(nonce)
-	if len(ciphertext) < m.tagSize {
+	m.checkNonceSize(nonce)
+	// Старший бит nonce приходит вместе с сообщением, поэтому при расшифровании
+	// это ошибка проверки, а не паника.
+	if nonce[0]&0x80 != 0 || len(ciphertext) < m.tagSize {
 		return nil, ErrMGMOpen
 	}
 	ct := ciphertext[:len(ciphertext)-m.tagSize]

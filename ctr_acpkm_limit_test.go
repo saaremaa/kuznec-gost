@@ -8,8 +8,7 @@ import (
 )
 
 // Предел длины сообщения обычного CTR-ACPKM (RFC 8645): m_max = n*2^(c-1) бит.
-// По умолчанию пакет допускает счётчик целиком (n*2^c бит), с опцией
-// WithRFC8645Limit - только его нижнюю половину. Сообщение длиннее 2^31 блоков
+// Это поведение по умолчанию; WithFullCounter допускает счётчик целиком. Сообщение длиннее 2^31 блоков
 // не отправить, поэтому тесты переставляют счётчик вплотную к пределу.
 
 var acpkmLimitCiphers = []struct {
@@ -34,6 +33,8 @@ func limitedStream(t *testing.T, new func([]byte) (cipher.Block, error), n int, 
 	var opts []CTRACPKMOption
 	if rfc {
 		opts = append(opts, WithRFC8645Limit())
+	} else {
+		opts = append(opts, WithFullCounter())
 	}
 	s, err := NewCTRACPKMWith(new, key, icn, 4*n, opts...)
 	if err != nil {
@@ -72,13 +73,13 @@ func TestCTRACPKMRFCLimitBoundary(t *testing.T) {
 	}
 }
 
-// Без опции поведение прежнее: счётчик допускается целиком.
-func TestCTRACPKMDefaultAllowsWholeCounter(t *testing.T) {
+// WithFullCounter допускает счётчик целиком.
+func TestCTRACPKMFullCounter(t *testing.T) {
 	for _, c := range acpkmLimitCiphers {
 		s := limitedStream(t, c.new, c.n, false, 5)
 		buf := make([]byte, 40*c.n) // далеко за 2^31, но до 2^32 блоков
 		if pv := acpkmPanic(func() { s.XORKeyStream(buf, buf) }); pv != nil {
-			t.Errorf("%s: без WithRFC8645Limit паника за половиной счётчика: %v", c.name, pv)
+			t.Errorf("%s: с WithFullCounter паника за половиной счётчика: %v", c.name, pv)
 		}
 	}
 }
@@ -128,7 +129,7 @@ func TestCTRACPKMRFCLimitOption(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if d.(*ctrACPKM).rfcMax {
-		t.Error("NewCTRACPKM включил предел без опции")
+	if !d.(*ctrACPKM).rfcMax {
+		t.Error("NewCTRACPKM не включил предел по умолчанию")
 	}
 }

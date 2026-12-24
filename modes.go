@@ -192,10 +192,10 @@ type ctrACPKM struct {
 	// всех 2^{n/2} блоков.
 	keyStream bool
 
-	// rfcMax включает предел длины сообщения из RFC 8645 для обычного
+	// rfcMax включает предел длины сообщения стандарта для обычного
 	// CTR-ACPKM: m_max = n*2^(c-1) бит, то есть старший бит счётчика остаётся
-	// нулевым (WithRFC8645Limit). По умолчанию пакет допускает счётчик целиком
-	// (n*2^c бит).
+	// нулевым. NewCTRACPKM включает его по умолчанию. CTR-ACPKM-Master его не
+	// использует: там RFC 8645 разрешает n*2^c бит.
 	rfcMax bool
 }
 
@@ -220,7 +220,10 @@ type ctrACPKM struct {
 // Поток паникует с ErrCounterExhausted вместо того, чтобы позволить счётчику
 // завернуться.
 //
-// Необязательные параметры opts: WithRFC8645Limit.
+// Длина сообщения ограничена пределом стандарта n*2^(c-1) бит; при превышении
+// поток паникует с ErrMessageTooLong.
+//
+// Необязательные параметры opts: WithRFC8645Limit, WithFullCounter.
 func NewCTRACPKM(key, icn []byte, sectionSize int, opts ...CTRACPKMOption) (cipher.Stream, error) {
 	return NewCTRACPKMWith(NewCipher, key, icn, sectionSize, opts...)
 }
@@ -228,22 +231,23 @@ func NewCTRACPKM(key, icn []byte, sectionSize int, opts ...CTRACPKMOption) (ciph
 // CTRACPKMOption - необязательный параметр NewCTRACPKM и NewCTRACPKMWith.
 type CTRACPKMOption func(*ctrACPKMOptions)
 
-type ctrACPKMOptions struct{ rfcMax bool }
+type ctrACPKMOptions struct{ fullCounter bool }
 
-// WithRFC8645Limit ограничивает длину сообщения пределом из RFC 8645:
-// m_max = n*2^(c-1) бит, где n - размер блока, а c - число бит счётчика
-// (c = 8*(n - len(ICN))). Это половина пространства счётчика: старший бит
-// счётчика остаётся нулевым, чтобы входы блочного шифра в данных не совпали со
-// входами преобразования ключа ACPKM (в D_i старший бит каждого октета равен
-// единице). Для 128-битного блока и c = 32 это 32 ГиБ.
-//
-// Без этой опции пакет допускает счётчик целиком (n*2^c бит, вдвое больше) и
-// паникует с ErrCounterExhausted только при его переполнении. С опцией при
-// превышении предела поток паникует с ErrMessageTooLong. Опция нужна тем, кому
-// требуется точное соответствие RFC 8645; на сообщения короче предела она не
-// влияет.
+// WithRFC8645Limit ограничивает длину сообщения пределом m_max = n*2^(c-1) бит
+// (ГОСТ 34.13, раздел 5.7.1; RFC 8645, раздел 6.2.2), где n - размер блока, а
+// c - число бит счётчика (c = 8*(n - len(ICN))). Старший бит счётчика остаётся
+// нулевым, чтобы входы блочного шифра в данных не совпали со входами
+// преобразования ключа ACPKM. Это поведение по умолчанию; опция сохранена для
+// совместимости и явного указания.
 func WithRFC8645Limit() CTRACPKMOption {
-	return func(o *ctrACPKMOptions) { o.rfcMax = true }
+	return func(o *ctrACPKMOptions) { o.fullCounter = false }
+}
+
+// WithFullCounter разрешает израсходовать счётчик целиком (n*2^c бит, вдвое
+// больше предела стандарта). Это НЕ соответствует ГОСТ и RFC 8645; опция нужна
+// только для расшифрования данных, зашифрованных прежними версиями пакета.
+func WithFullCounter() CTRACPKMOption {
+	return func(o *ctrACPKMOptions) { o.fullCounter = true }
 }
 
 // NewCTRACPKMWith аналогична NewCTRACPKM, но использует newBlock для создания
@@ -275,7 +279,7 @@ func NewCTRACPKMWith(newBlock func([]byte) (cipher.Block, error), key, icn []byt
 		src.close()
 		return nil, err
 	}
-	s.rfcMax = o.rfcMax
+	s.rfcMax = !o.fullCounter
 	return s, nil
 }
 

@@ -2,6 +2,7 @@ package kuznec
 
 import (
 	"crypto/cipher"
+	"crypto/subtle"
 	"errors"
 	"hash"
 )
@@ -93,21 +94,9 @@ func NewGCMACPKMMaster(key []byte, nonceSize, tagSize int, cfg MasterConfig) (ci
 	if err != nil {
 		return nil, err
 	}
-	if n != 16 {
+	if err := checkGCMParams("NewGCMACPKMMaster", n, cfg.SectionSize, nonceSize, tagSize); err != nil {
 		kdf.close()
-		return nil, errors.New("kuznec: NewGCMACPKMMaster: only 128-bit block ciphers are supported")
-	}
-	if cfg.SectionSize <= 0 || cfg.SectionSize%n != 0 {
-		kdf.close()
-		return nil, SectionSizeError(cfg.SectionSize)
-	}
-	if nonceSize < n/2 || nonceSize > 3*n/4 {
-		kdf.close()
-		return nil, ICNError(nonceSize)
-	}
-	if tagSize < 4 || tagSize > n {
-		kdf.close()
-		return nil, TagSizeError(tagSize)
+		return nil, err
 	}
 
 	// K^1 - первый ключ секции; он также задаёт ключи для H и E_K(ICB_0).
@@ -214,14 +203,10 @@ func (c *cbcMaster) CryptBlocks(dst, src []byte) {
 		if c.decrypt {
 			copy(c.tmp, src[:n])
 			block.Decrypt(dst[:n], src[:n])
-			for i := 0; i < n; i++ {
-				dst[i] ^= c.prev[i]
-			}
+			subtle.XORBytes(dst[:n], dst[:n], c.prev)
 			copy(c.prev, c.tmp)
 		} else {
-			for i := 0; i < n; i++ {
-				c.tmp[i] = src[i] ^ c.prev[i]
-			}
+			subtle.XORBytes(c.tmp, src[:n], c.prev)
 			block.Encrypt(dst[:n], c.tmp)
 			copy(c.prev, dst[:n])
 		}
@@ -433,9 +418,7 @@ func (m *omacMaster) Write(p []byte) (int, error) {
 		if len(m.buf) == m.n {
 			// Полный отложенный блок с последующими данными не является
 			// последним.
-			for i := 0; i < m.n; i++ {
-				m.x[i] ^= m.buf[i]
-			}
+			subtle.XORBytes(m.x, m.x, m.buf)
 			m.cur.Encrypt(m.x, m.x)
 			m.buf = m.buf[:0]
 			m.done++

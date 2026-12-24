@@ -2,6 +2,7 @@ package kuznec
 
 import (
 	"crypto/cipher"
+	"crypto/subtle"
 	"errors"
 	"strconv"
 )
@@ -136,14 +137,10 @@ func (c *cbc) CryptBlocks(dst, src []byte) {
 			// Сохраняем блок шифртекста до того, как dst может перезаписать src.
 			copy(c.tmp, src[:n])
 			c.block.Decrypt(dst[:n], src[:n])
-			for i := 0; i < n; i++ {
-				dst[i] ^= c.reg[i]
-			}
+			subtle.XORBytes(dst[:n], dst[:n], c.reg[:n])
 			c.shift(c.tmp)
 		} else {
-			for i := 0; i < n; i++ {
-				c.tmp[i] = src[i] ^ c.reg[i]
-			}
+			subtle.XORBytes(c.tmp, src[:n], c.reg[:n])
 			c.block.Encrypt(dst[:n], c.tmp)
 			c.shift(dst[:n])
 		}
@@ -237,17 +234,31 @@ func newFBStream(block cipher.Block, iv []byte, decrypt, ofb bool) (*fbStream, e
 	}, nil
 }
 
+// newCFB принимает IV любой длины не меньше блока: ГОСТ требует только m >= n.
+// Для m, кратного n, используется быстрый fbStream, иначе - segStream.
+func newCFB(block cipher.Block, iv []byte, decrypt bool) (cipher.Stream, error) {
+	if block != nil {
+		if n := block.BlockSize(); n > 0 && len(iv) > n && len(iv)%n != 0 {
+			return newSegStream(block, iv, n, segCFB, decrypt)
+		}
+	}
+	s, err := newFBStream(block, iv, decrypt, false)
+	if err != nil {
+		return nil, err
+	}
+	return s, nil
+}
+
 // NewCFBEncrypter возвращает cipher.Stream, реализующий режим обратной связи
-// по шифртексту (CFB) по ГОСТ Р 34.13-2015. iv должен быть положительным
-// кратным размеру блока; IV из нескольких блоков инициализирует регистр
-// сдвига с обратной связью.
+// по шифртексту (CFB) по ГОСТ Р 34.13-2015 с s = n. iv задаёт регистр сдвига
+// длиной m >= n. Другие значения s даёт NewCFBSegmentEncrypter.
 func NewCFBEncrypter(block cipher.Block, iv []byte) (cipher.Stream, error) {
-	return newFBStream(block, iv, false, false)
+	return newCFB(block, iv, false)
 }
 
 // NewCFBDecrypter возвращает cipher.Stream, реализующий расшифрование CFB.
 func NewCFBDecrypter(block cipher.Block, iv []byte) (cipher.Stream, error) {
-	return newFBStream(block, iv, true, false)
+	return newCFB(block, iv, true)
 }
 
 // NewOFB возвращает cipher.Stream, реализующий режим обратной связи по

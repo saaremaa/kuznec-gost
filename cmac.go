@@ -2,6 +2,7 @@ package kuznec
 
 import (
 	"crypto/cipher"
+	"crypto/subtle"
 	"errors"
 	"hash"
 	"strconv"
@@ -129,19 +130,13 @@ func (c *cmac) Write(p []byte) (int, error) {
 func (c *cmac) Sum(b []byte) []byte {
 	var m, t [16]byte
 	if len(c.buf) == c.n {
-		for i := 0; i < c.n; i++ {
-			m[i] = c.buf[i] ^ c.k1[i]
-		}
+		subtle.XORBytes(m[:], c.buf, c.k1)
 	} else {
 		copy(m[:c.n], c.buf)
 		m[len(c.buf)] = 0x80
-		for i := 0; i < c.n; i++ {
-			m[i] ^= c.k2[i]
-		}
+		subtle.XORBytes(m[:], m[:c.n], c.k2)
 	}
-	for i := 0; i < c.n; i++ {
-		t[i] = c.x[i] ^ m[i]
-	}
+	subtle.XORBytes(t[:], c.x, m[:c.n])
 	c.block.Encrypt(t[:c.n], t[:c.n])
 	return append(b, t[:c.tagSize]...)
 }
@@ -153,8 +148,6 @@ func (c *cmac) Reset() {
 }
 
 func (c *cmac) process(m []byte) {
-	for i := 0; i < c.n; i++ {
-		c.x[i] ^= m[i]
-	}
+	subtle.XORBytes(c.x, c.x, m)
 	c.block.Encrypt(c.x, c.x)
 }
