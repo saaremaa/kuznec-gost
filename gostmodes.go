@@ -279,7 +279,8 @@ func (s *fbStream) XORKeyStream(dst, src []byte) {
 	}
 	for len(src) > 0 {
 		if s.ksPos == len(s.ks) {
-			if s.workers != 0 && workersFor(s.workers, len(src)) > 1 {
+			if s.decrypt && !s.ofb && len(src) >= bsMinKuznechik*len(s.ks) &&
+				(isBitsliced(s.block) || s.workers != 0 && workersFor(s.workers, len(src)) > 1) {
 				done := s.decryptBulk(dst, src)
 				dst, src = dst[done:], src[done:]
 				continue

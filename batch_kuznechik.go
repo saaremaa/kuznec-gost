@@ -84,6 +84,11 @@ func (c *kuznechik) decryptBlocks(dst, src []byte) {
 // ожиданием памяти.
 func (c *magma) encryptBlocks(dst, src []byte) {
 	if c.ct {
+		for len(src) >= bsMinMagma*MagmaBlockSize {
+			blocks := min(len(src)/MagmaBlockSize, bsLanes)
+			bsMagmaBlocks(&c.ks, dst, src, blocks)
+			dst, src = dst[blocks*MagmaBlockSize:], src[blocks*MagmaBlockSize:]
+		}
 		for len(src) >= MagmaBlockSize {
 			c.Encrypt(dst, src)
 			dst, src = dst[MagmaBlockSize:], src[MagmaBlockSize:]
@@ -96,6 +101,11 @@ func (c *magma) encryptBlocks(dst, src []byte) {
 // decryptBlocks расшифровывает целое число блоков; см. batchCipher.
 func (c *magma) decryptBlocks(dst, src []byte) {
 	if c.ct {
+		for len(src) >= bsMinMagma*MagmaBlockSize {
+			blocks := min(len(src)/MagmaBlockSize, bsLanes)
+			bsMagmaBlocks(&c.rk, dst, src, blocks)
+			dst, src = dst[blocks*MagmaBlockSize:], src[blocks*MagmaBlockSize:]
+		}
 		for len(src) >= MagmaBlockSize {
 			c.Decrypt(dst, src)
 			dst, src = dst[MagmaBlockSize:], src[MagmaBlockSize:]

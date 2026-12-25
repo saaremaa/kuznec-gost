@@ -26,6 +26,9 @@ for target in linux/arm64 windows/amd64 windows/arm64 darwin/amd64 darwin/arm64;
     GOOS=${target%/*} GOARCH=${target#*/} go build ./...
 done
 
+echo "== bitslice_gen.go соответствует генератору"
+go run ./tools/genbitslice | cmp - bitslice_gen.go
+
 echo "== go vet"
 go vet ./...
 

@@ -382,7 +382,12 @@ func (s *ctrACPKM) xor(dst, src []byte) error {
 func (s *ctrACPKM) bulk(dst, src []byte) (int, error) {
 	n := len(s.ctr)
 	nb := len(src) / n
-	if s.workers == 0 || s.exhausted || workersFor(s.workers, nb*n) <= 1 {
+	if s.exhausted || nb < 2 {
+		return 0, nil
+	}
+	// Безтабличному шифру пакеты выгодны и без горутин.
+	sliced := nb >= bsMinKuznechik && isBitsliced(s.cursor.block)
+	if !sliced && (s.workers == 0 || workersFor(s.workers, nb*n) <= 1) {
 		return 0, nil
 	}
 	end := append([]byte(nil), s.ctr[s.incStart:]...)

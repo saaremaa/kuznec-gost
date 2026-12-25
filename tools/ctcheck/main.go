@@ -144,9 +144,9 @@ type cipherBlock interface {
 // затронуть сцепление и неполный последний блок.
 var (
 	modeKey  [32]byte
-	modeMsg  [56]byte // 3.5 блока «Кузнечика», 7 блоков «Магмы»
+	modeMsg  [1080]byte // 67 блоков «Кузнечика»: проходит пакетный путь (64 + остаток)
 	modeAAD  [21]byte
-	modeOut  [96]byte
+	modeOut  [1120]byte
 	modeIV   [32]byte
 	modeNote [16]byte
 )

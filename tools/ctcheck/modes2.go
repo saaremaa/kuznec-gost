@@ -13,7 +13,7 @@ import (
 var (
 	extraKey [32]byte
 	extraIV  [32]byte
-	extraMsg [200]byte // несколько секций ACPKM (секция 64 байта)
+	extraMsg [1100]byte // много секций ACPKM и полные пакеты битовых срезов
 	extraAAD [37]byte
 	bigMsg   [32 << 10]byte // 32 КиБ: хватает на две горутины по 16 КиБ
 	bigOut   [32 << 10]byte

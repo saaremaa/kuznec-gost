@@ -14,6 +14,8 @@
 
 ### Добавлено
 
+- Битовые срезы на 64 блока для `NewCipherConstantTime` и
+  `NewMagmaConstantTime`: в пакетных режимах быстрее в десятки раз.
 - Параллельные варианты расшифрования CFB, CTR-ACPKM, GCM-ACPKM и режимов
   ACPKM-Master (кроме OMAC и режимов зашифрования с цепочкой).
 - `NewCTRSegment`, `NewOFBSegment`, `NewCFBSegmentEncrypter`,
@@ -27,3 +29,4 @@
 - XOR внутренних буферов переведён на `subtle.XORBytes`.
 - Общие `checkGCMParams` и `ghashUpdate` вместо повторяющегося кода.
 - Исправлено описание `workers = 0` в README: это последовательный режим.
+- Размер пакета режимов увеличен с 32 до 64 блоков.
