@@ -107,6 +107,9 @@ type sectionSource interface {
 	next() (cipher.Block, error)
 	// close уничтожает весь ключевой материал, который ещё хранит источник.
 	close()
+	// hold не даёт уничтожать ключи пройденных секций до release.
+	hold()
+	release()
 }
 
 // sectionCursor отслеживает позицию внутри текущей секции и запрашивает у
@@ -145,6 +148,7 @@ func checkNewBlock(b cipher.Block, err error) (cipher.Block, error) {
 // acpkmChain реализует цепочку ключей ACPKM без мастер-ключа:
 // K^1 = K и K^{i+1} = ACPKM(K^i).
 type acpkmChain struct {
+	retirer
 	newBlock func([]byte) (cipher.Block, error)
 	key      []byte       // ключ cur; принадлежит структуре
 	cur      cipher.Block // шифр текущей секции
@@ -186,7 +190,7 @@ func (c *acpkmChain) next() (cipher.Block, error) {
 		return nil, err
 	}
 	if c.curOwned {
-		wipeBlock(c.cur)
+		c.drop(c.cur)
 	}
 	clear(c.key)
 	c.cur, c.curOwned, c.key = b, true, nextKey
@@ -263,6 +267,7 @@ func (m *masterKDF) close() {
 // masterChain реализует sectionSource поверх masterKDF для режимов, у которых
 // ключ секции - первые keyLen байт ключевого материала.
 type masterChain struct {
+	retirer
 	kdf      *masterKDF
 	newBlock func([]byte) (cipher.Block, error)
 	keyLen   int
@@ -290,7 +295,7 @@ func (c *masterChain) next() (cipher.Block, error) {
 		}
 	}
 	if c.curOwned {
-		wipeBlock(c.cur)
+		c.drop(c.cur)
 	}
 	c.cur, c.curOwned, c.started = b, owned, true
 	return b, nil

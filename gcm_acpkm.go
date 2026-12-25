@@ -23,6 +23,7 @@ type gcmACPKM struct {
 	sectionBlocks int
 	nonceSize     int
 	tagSize       int
+	workers       int // 0 - последовательный режим
 
 	// master не nil для GCM-ACPKM-Master: тогда ключи секций берутся из вывода
 	// ключей ACPKM-Master вместо цепочки ACPKM.
@@ -205,7 +206,7 @@ func (g *gcmACPKM) Open(dst, nonce, ciphertext, additionalData []byte) ([]byte, 
 
 // tagInto вычисляет MSB_t(E_K(ICB_0) xor GHASH(A, C)) в первые tagSize байт out.
 func (g *gcmACPKM) tagInto(out *[16]byte, icb0, ad, ct []byte) {
-	s := ghash(g.h[:], ad, ct)
+	s := ghashWorkers(g.h[:], ad, ct, g.workers)
 	g.block.Encrypt(out[:], icb0)
 	for i := range out {
 		out[i] ^= s[i]
@@ -267,7 +268,20 @@ func (g *gcmACPKM) gctrTo(out, icb0, data []byte) {
 	ctr := append([]byte(nil), icb0...)
 	var ks [16]byte
 	defer clear(ks[:])
-	for off := 0; off < len(data); {
+	start := 0
+	if g.workers != 0 {
+		if nb := len(data) / g.blockSize; workersFor(g.workers, nb*g.blockSize) > 1 {
+			start = nb * g.blockSize
+			// Здесь ctr указывает на первый блок, а не на предыдущий.
+			incCounter(ctr[g.nonceSize:])
+			if err := ctrSections(&cursor, ctr, g.nonceSize, out[:start], data[:start],
+				workersFor(g.workers, start)); err != nil {
+				panic(err)
+			}
+			addCounter(ctr[g.nonceSize:], ^uint64(0)>>(64-8*(g.blockSize-g.nonceSize))) // шаг назад
+		}
+	}
+	for off := start; off < len(data); {
 		block, err := cursor.cipher()
 		if err != nil {
 			panic(err)
@@ -286,11 +300,13 @@ func (g *gcmACPKM) gctrTo(out, icb0, data []byte) {
 }
 
 // ghash вычисляет GHASH(A, C) в соответствии с определением GCM (RFC 8645, раздел 6.2.3).
-func ghash(h, a, c []byte) [16]byte {
+func ghash(h, a, c []byte) [16]byte { return ghashWorkers(h, a, c, 0) }
+
+func ghashWorkers(h, a, c []byte, workers int) [16]byte {
 	var y [16]byte
 	aLen, cLen := len(a), len(c)
-	ghashUpdate(&y, (*[16]byte)(h), a)
-	ghashUpdate(&y, (*[16]byte)(h), c)
+	ghashParallelUpdate(&y, (*[16]byte)(h), a, workers)
+	ghashParallelUpdate(&y, (*[16]byte)(h), c, workers)
 
 	var lens [16]byte
 	binary.BigEndian.PutUint64(lens[0:8], uint64(aLen)*8)

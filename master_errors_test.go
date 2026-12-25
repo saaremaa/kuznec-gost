@@ -457,6 +457,8 @@ type errSectionSource struct{ err error }
 
 func (s errSectionSource) next() (cipher.Block, error) { return nil, s.err }
 func (s errSectionSource) close()                      {}
+func (s errSectionSource) hold()                       {}
+func (s errSectionSource) release()                    {}
 
 // changingBlock возвращает разные размеры блока при последовательных вызовах
 // BlockSize. Нужен для проверки защиты от непостоянного конструктора.

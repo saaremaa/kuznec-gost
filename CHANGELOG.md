@@ -14,6 +14,8 @@
 
 ### Добавлено
 
+- Параллельные варианты расшифрования CFB, CTR-ACPKM, GCM-ACPKM и режимов
+  ACPKM-Master (кроме OMAC и режимов зашифрования с цепочкой).
 - `NewCTRSegment`, `NewOFBSegment`, `NewCFBSegmentEncrypter`,
   `NewCFBSegmentDecrypter`: параметр `s` из ГОСТ 34.13.
 - `ExtParallelC`, `ExtSerialC`, `ExtParallelH`, `ExtSerialH` (RFC 8645).
@@ -24,3 +26,4 @@
 
 - XOR внутренних буферов переведён на `subtle.XORBytes`.
 - Общие `checkGCMParams` и `ghashUpdate` вместо повторяющегося кода.
+- Исправлено описание `workers = 0` в README: это последовательный режим.

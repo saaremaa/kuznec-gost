@@ -197,6 +197,8 @@ type ctrACPKM struct {
 	// нулевым. NewCTRACPKM включает его по умолчанию. CTR-ACPKM-Master его не
 	// использует: там RFC 8645 разрешает n*2^c бит.
 	rfcMax bool
+
+	workers int // 0 - последовательный режим
 }
 
 // NewCTRACPKM возвращает cipher.Stream, реализующий режим шифрования
@@ -345,6 +347,15 @@ func (s *ctrACPKM) xor(dst, src []byte) error {
 	}
 	for len(src) > 0 {
 		if s.bufPos == len(s.buf) {
+			done, err := s.bulk(dst, src)
+			if err != nil {
+				s.err = err
+				return err
+			}
+			if done > 0 {
+				dst, src = dst[done:], src[done:]
+				continue
+			}
 			if err := s.nextBlock(); err != nil {
 				s.err = err
 				return err
@@ -363,6 +374,23 @@ func (s *ctrACPKM) xor(dst, src []byte) error {
 		s.bufPos += n
 	}
 	return nil
+}
+
+// bulk обрабатывает целые блоки параллельно. 0 означает, что их мало или они
+// не помещаются до предела счётчика: тогда работает последовательный путь,
+// который паникует ровно на нужном блоке.
+func (s *ctrACPKM) bulk(dst, src []byte) (int, error) {
+	n := len(s.ctr)
+	nb := len(src) / n
+	if s.workers == 0 || s.exhausted || workersFor(s.workers, nb*n) <= 1 {
+		return 0, nil
+	}
+	end := append([]byte(nil), s.ctr[s.incStart:]...)
+	if addCounter(end, uint64(nb)) || (s.rfcMax || s.keyStream) && end[0]&0x80 != 0 {
+		return 0, nil
+	}
+	err := ctrSections(&s.cursor, s.ctr, s.incStart, dst[:nb*n], src[:nb*n], workersFor(s.workers, nb*n))
+	return nb * n, err
 }
 
 func (s *ctrACPKM) nextBlock() error {

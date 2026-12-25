@@ -133,6 +133,7 @@ func NewGCMACPKMMaster(key []byte, nonceSize, tagSize int, cfg MasterConfig) (ci
 
 // cbcMaster реализует CBC-ACPKM-Master (RFC 8645, раздел 6.3.4).
 type cbcMaster struct {
+	workers int // только расшифрование; 0 - последовательный режим
 	cursor  sectionCursor
 	n       int
 	prev    []byte // C_{j-1}
@@ -195,6 +196,12 @@ func (c *cbcMaster) CryptBlocks(dst, src []byte) {
 	if len(dst) < len(src) {
 		panic("kuznec: CBC-ACPKM-Master: output smaller than input")
 	}
+	if c.decrypt && c.workers != 0 && workersFor(c.workers, len(src)) > 1 {
+		if err := chainedSections(&c.cursor, c.prev, dst, src, workersFor(c.workers, len(src)), cbcDecryptBlocks); err != nil {
+			panic(err)
+		}
+		return
+	}
 	for len(src) > 0 {
 		block, err := c.cursor.cipher()
 		if err != nil {
@@ -216,6 +223,7 @@ func (c *cbcMaster) CryptBlocks(dst, src []byte) {
 
 // cfbMaster реализует CFB-ACPKM-Master (RFC 8645, раздел 6.3.5).
 type cfbMaster struct {
+	workers int // только расшифрование; 0 - последовательный режим
 	cursor  sectionCursor
 	n       int
 	reg     []byte // C_{j-1}
@@ -276,6 +284,16 @@ func (s *cfbMaster) XORKeyStream(dst, src []byte) {
 	}
 	for len(src) > 0 {
 		if s.ksPos == s.n {
+			// workers задаётся только для расшифрования.
+			if s.workers != 0 && workersFor(s.workers, len(src)) > 1 {
+				done := len(src) / s.n * s.n
+				err := chainedSections(&s.cursor, s.reg, dst[:done], src[:done], workersFor(s.workers, done), cfbDecryptBlocks)
+				if err != nil {
+					panic(err)
+				}
+				dst, src = dst[done:], src[done:]
+				continue
+			}
 			block, err := s.cursor.cipher()
 			if err != nil {
 				panic(err)
