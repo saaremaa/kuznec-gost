@@ -39,7 +39,7 @@ func TestBitslicedMatchesSingleBlock(t *testing.T) {
 				t.Fatal(err)
 			}
 			n := c.BlockSize()
-			for _, blocks := range []int{0, 1, 3, 4, 5, 6, 7, 63, 64, 65, 133} {
+			for _, blocks := range []int{0, 1, 2, 3, 7, 13, 14, 15, 63, 64, 65, 77, 78, 133} {
 				src := make([]byte, blocks*n)
 				r.Read(src)
 				for dir, f := range map[string]struct {
@@ -116,5 +116,19 @@ func BenchmarkBitsliced(b *testing.B) {
 				dec(buf, buf)
 			}
 		})
+	}
+}
+
+// Каждый из 16 входов каждого S-блока «Магмы» в одиночном безтабличном пути.
+func TestMagmaTCTAllInputs(t *testing.T) {
+	for v := uint32(0); v < 16; v++ {
+		x := v * 0x11111111
+		var want uint32
+		for i := 0; i < 8; i++ {
+			want |= uint32(magmaSBox[i][v]) << (4 * i)
+		}
+		if got := magmaTCT(x); got != want {
+			t.Fatalf("t(%#x) = %#x, want %#x", x, got, want)
+		}
 	}
 }

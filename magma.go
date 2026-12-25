@@ -60,21 +60,20 @@ func buildMagmaByteTab() (tab [4][256]uint32) {
 	return tab
 }
 
-// magmaANF[i][o] перечисляет мономы (битовые маски по четырём входным битам)
-// с ненулевым коэффициентом в выходном бите o функции pi_i. Используется
+// magmaCoef[m] - коэффициенты монома m (битовая маска по четырём входным
+// битам) в алгебраической нормальной форме всех S-блоков сразу: бит 4i+o
+// установлен, если моном входит в выходной бит o функции pi_i. Используется
 // безтабличным вариантом и содержит только открытые константы.
-var magmaANF = buildMagmaANF()
+var magmaCoef = buildMagmaCoef()
 
-func buildMagmaANF() (anf [8][4][]uint8) {
+func buildMagmaCoef() (coef [16]uint32) {
 	for i := 0; i < 8; i++ {
 		for o := 0; o < 4; o++ {
 			var a [16]uint8
 			for x := 0; x < 16; x++ {
 				a[x] = (magmaSBox[i][x] >> uint(o)) & 1
 			}
-			// Преобразование Мёбиуса: таблица истинности -> алгебраическая нормальная форма.
-			for b := 0; b < 4; b++ {
-				bit := 1 << uint(b)
+			for bit := 1; bit < 16; bit <<= 1 {
 				for m := 0; m < 16; m++ {
 					if m&bit != 0 {
 						a[m] ^= a[m^bit]
@@ -82,13 +81,11 @@ func buildMagmaANF() (anf [8][4][]uint8) {
 				}
 			}
 			for m, c := range a {
-				if c != 0 {
-					anf[i][o] = append(anf[i][o], uint8(m))
-				}
+				coef[m] |= uint32(c) << uint(4*i+o)
 			}
 		}
 	}
-	return anf
+	return coef
 }
 
 // magmaT применяет t с помощью таблиц поиска (шаблон обращения к памяти
@@ -100,33 +97,28 @@ func magmaT(x uint32) uint32 {
 		magmaByteTab[3][byte(x>>24)]
 }
 
-// magmaTCT вычисляет t, разворачивая каждый S-блок в булев полином. Объём
-// работы и обращения к памяти не зависят от x: списки мономов открыты, а от
-// данных зависят только значения регистров.
+// magmaNibble растягивает младший бит каждой тетрады на всю тетраду.
+func magmaNibble(x uint32) uint32 {
+	x &= 0x11111111
+	x |= x << 1
+	return x | x<<2
+}
+
+// magmaTCT вычисляет t без таблиц. Все восемь S-блоков считаются сразу: по
+// дорожке на тетраду. Для каждого из 16 мономов значение на всех дорожках
+// маскируется коэффициентами magmaCoef. Объём работы не зависит от x, а
+// обращения к памяти идут по открытым индексам.
 func magmaTCT(x uint32) uint32 {
-	var out uint32
-	for i := 0; i < 8; i++ {
-		n := (x >> (4 * uint(i))) & 15
-
-		// prod[m] - конъюнкция входных битов, выбранных маской m (0 или 1).
-		var prod [16]uint32
-		prod[0] = 1
-		for m := 1; m < 16; m++ {
-			low := m & -m
-			prod[m] = prod[m^low] & (n >> uint(bits.TrailingZeros(uint(low))))
-		}
-
-		var s uint32
-		for o := 0; o < 4; o++ {
-			var v uint32
-			for _, m := range magmaANF[i][o] {
-				v ^= prod[m]
-			}
-			s |= (v & 1) << uint(o)
-		}
-		out |= s << (4 * uint(i))
-	}
-	return out
+	a, b := magmaNibble(x), magmaNibble(x>>1)
+	c, d := magmaNibble(x>>2), magmaNibble(x>>3)
+	ab, ac, bc := a&b, a&c, b&c
+	ad, bd, cd := a&d, b&d, c&d
+	abc := ab & c
+	k := &magmaCoef
+	return k[0] ^ a&k[1] ^ b&k[2] ^ ab&k[3] ^
+		c&k[4] ^ ac&k[5] ^ bc&k[6] ^ abc&k[7] ^
+		d&k[8] ^ ad&k[9] ^ bd&k[10] ^ ab&d&k[11] ^
+		cd&k[12] ^ ac&d&k[13] ^ bc&d&k[14] ^ abc&d&k[15]
 }
 
 // magma - экземпляр Magma, привязанный к ключу. После создания он неизменяем.
