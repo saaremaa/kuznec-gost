@@ -134,6 +134,12 @@ func newMagma(key []byte, ct bool) (*magma, error) {
 		return nil, KeySizeError(len(key))
 	}
 	c := &magma{ct: ct}
+	c.rekey(key)
+	return c, nil
+}
+
+// rekey разворачивает ключ длиной MagmaKeySize в существующем объекте.
+func (c *magma) rekey(key []byte) {
 	var k [8]uint32
 	for i := range k {
 		k[i] = binary.BigEndian.Uint32(key[4*i:])
@@ -147,7 +153,6 @@ func newMagma(key []byte, ct bool) (*magma, error) {
 	for i := range c.rk {
 		c.rk[i] = c.ks[magmaRounds-1-i]
 	}
-	return c, nil
 }
 
 // NewMagma создаёт шифр Magma (ГОСТ Р 34.12-2015, раздел 5) для заданного

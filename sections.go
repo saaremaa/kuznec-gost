@@ -154,6 +154,8 @@ type acpkmChain struct {
 	cur      cipher.Block // шифр текущей секции
 	curOwned bool         // можно ли уничтожить cur
 	started  bool
+	inPlace  bool   // newBlock встроенный: ключ можно менять в том же объекте
+	spare    []byte // буфер следующего ключа при смене на месте
 }
 
 // newACPKMChain возвращает цепочку, начинающуюся с ключа key. Если first не
@@ -165,6 +167,7 @@ func newACPKMChain(newBlock func([]byte) (cipher.Block, error), key []byte, firs
 		key:      append([]byte(nil), key...),
 		cur:      first,
 		curOwned: firstOwned,
+		inPlace:  isBuiltinConstructor(newBlock),
 	}
 }
 
@@ -179,6 +182,22 @@ func (c *acpkmChain) next() (cipher.Block, error) {
 		}
 		c.started = true
 		return c.cur, nil
+	}
+	// Пока ключи удерживаются для горутин, менять объект нельзя.
+	if c.inPlace && c.curOwned && !c.held && len(c.key) == KeySize {
+		if r, ok := c.cur.(rekeyer); ok {
+			if c.spare == nil {
+				c.spare = make([]byte, KeySize)
+			}
+			n := c.cur.BlockSize()
+			for i := 0; i < KeySize; i += n {
+				c.cur.Encrypt(c.spare[i:i+n], acpkmD[i:i+n])
+			}
+			r.rekey(c.spare)
+			c.key, c.spare = c.spare, c.key
+			clear(c.spare)
+			return c.cur, nil
+		}
 	}
 	nextKey, err := ACPKM(c.cur, c.key)
 	if err != nil {
@@ -283,6 +302,13 @@ func (c *masterChain) next() (cipher.Block, error) {
 		return nil, err
 	}
 	defer clear(mat)
+
+	if c.curOwned && !c.held && c.keyLen == KeySize && isBuiltinConstructor(c.newBlock) {
+		if r, ok := c.cur.(rekeyer); ok {
+			r.rekey(mat[:c.keyLen])
+			return c.cur, nil
+		}
+	}
 
 	var b cipher.Block
 	owned := true

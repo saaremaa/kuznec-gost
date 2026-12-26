@@ -14,6 +14,9 @@
 
 ### Добавлено
 
+- Меньше выделений памяти: на килобайтном сообщении при секции 32 байта
+  CTR-ACPKM - 8 вместо 100, `MAC.Sum` - ни одного. Для встроенных шифров ключ
+  секции меняется в том же объекте.
 - Потоковый API: `EncryptStream`, `DecryptStream`, `EncryptFile`,
   `DecryptFile`, `NewEncryptWriter`, `NewDecryptReader` (собственный формат на
   MGM, не из ГОСТ) и `XORCopy`.

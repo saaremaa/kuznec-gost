@@ -137,7 +137,21 @@ func (c *cmac) Sum(b []byte) []byte {
 		subtle.XORBytes(m[:], m[:c.n], c.k2)
 	}
 	subtle.XORBytes(t[:], c.x, m[:c.n])
-	c.block.Encrypt(t[:c.n], t[:c.n])
+	// Прямой вызов встроенного шифра оставляет t на стеке; буфер, переданный
+	// через интерфейс, уходил бы в кучу. Sum при этом не трогает общие поля и
+	// остаётся безопасным для одновременных вызовов.
+	switch blk := c.block.(type) {
+	case *kuznechik:
+		blk.Encrypt(t[:], t[:])
+	case *kuznechikCT:
+		blk.Encrypt(t[:], t[:])
+	case *magma:
+		blk.Encrypt(t[:c.n], t[:c.n])
+	default:
+		tmp := append([]byte(nil), t[:c.n]...)
+		blk.Encrypt(tmp, tmp)
+		copy(t[:], tmp)
+	}
 	return append(b, t[:c.tagSize]...)
 }
 
