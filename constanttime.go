@@ -160,38 +160,32 @@ func lInvTransformCT(a vec) vec {
 	return a
 }
 
-// ctL применяет L к x умножением x на двоичную матрицу L. Каждая строка
-// выбирается маской, поэтому шаблон доступа не зависит от x.
-func ctL(x block) block {
-	var out block
+// ctMulMatrix умножает x на двоичную матрицу m: m[i] - образ бита i в порядке
+// big-endian. Каждая строка выбирается маской, поэтому шаблон доступа не
+// зависит от x.
+//
+// Это самое горячее место одиночного блока: маска получается арифметическим
+// сдвигом, накопители лежат в регистрах, обе половины x идут одновременно.
+func ctMulMatrix(x block, m *[128]block) block {
+	var hi, lo uint64
+	v, w := x.hi, x.lo
 	for i := 0; i < 64; i++ {
-		mask := uint64(0) - ((x.hi >> uint(63-i)) & 1)
-		out.hi ^= ctTables.lin[i].hi & mask
-		out.lo ^= ctTables.lin[i].lo & mask
+		a := uint64(int64(v) >> 63) // 0 или все единицы
+		b := uint64(int64(w) >> 63)
+		v <<= 1
+		w <<= 1
+		p, q := &m[i], &m[i+64]
+		hi ^= p.hi&a ^ q.hi&b
+		lo ^= p.lo&a ^ q.lo&b
 	}
-	for i := 64; i < 128; i++ {
-		mask := uint64(0) - ((x.lo >> uint(127-i)) & 1)
-		out.hi ^= ctTables.lin[i].hi & mask
-		out.lo ^= ctTables.lin[i].lo & mask
-	}
-	return out
+	return block{hi: hi, lo: lo}
 }
 
+// ctL применяет L к x.
+func ctL(x block) block { return ctMulMatrix(x, &ctTables.lin) }
+
 // ctLInv применяет L^-1 к x.
-func ctLInv(x block) block {
-	var out block
-	for i := 0; i < 64; i++ {
-		mask := uint64(0) - ((x.hi >> uint(63-i)) & 1)
-		out.hi ^= ctTables.linInv[i].hi & mask
-		out.lo ^= ctTables.linInv[i].lo & mask
-	}
-	for i := 64; i < 128; i++ {
-		mask := uint64(0) - ((x.lo >> uint(127-i)) & 1)
-		out.hi ^= ctTables.linInv[i].hi & mask
-		out.lo ^= ctTables.linInv[i].lo & mask
-	}
-	return out
-}
+func ctLInv(x block) block { return ctMulMatrix(x, &ctTables.linInv) }
 
 // expandKeyCT - эквивалент expandKey за постоянное время.
 func expandKeyCT(key []byte) (rk [numRoundKeys]block) {

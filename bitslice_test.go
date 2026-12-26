@@ -39,7 +39,7 @@ func TestBitslicedMatchesSingleBlock(t *testing.T) {
 				t.Fatal(err)
 			}
 			n := c.BlockSize()
-			for _, blocks := range []int{0, 1, 2, 3, 6, 7, 8, 13, 14, 15, 63, 64, 65, 77, 78, 133} {
+			for _, blocks := range []int{0, 1, 2, 3, 9, 10, 11, 13, 14, 15, 63, 64, 65, 77, 78, 133} {
 				src := make([]byte, blocks*n)
 				r.Read(src)
 				for dir, f := range map[string]struct {

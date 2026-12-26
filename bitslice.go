@@ -16,7 +16,7 @@ import (
 const (
 	bsLanes = 64
 	// Число блоков, начиная с которого пакет быстрее поблочного счёта.
-	bsMinKuznechik = 7
+	bsMinKuznechik = 10
 	bsMinMagma     = 14
 )
 
