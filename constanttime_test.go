@@ -18,7 +18,7 @@ func newCipherCT(t testing.TB, key []byte) cipher.Block {
 }
 
 func TestConstantTimePrimitives(t *testing.T) {
-	initANFTables()
+	initCTTables()
 
 	// Умножение в GF(2^8) без ветвлений должно совпадать с рабочей и
 	// эталонной реализациями для каждой пары входных значений.
@@ -74,7 +74,7 @@ func TestConstantTimePrimitives(t *testing.T) {
 }
 
 func TestConstantTimeKeySchedule(t *testing.T) {
-	initANFTables()
+	initCTTables()
 	initTables()
 
 	keys := [][]byte{
@@ -110,7 +110,7 @@ func TestConstantTimeRFC7801(t *testing.T) {
 
 	// Расписание ключей за постоянное время также должно напрямую
 	// совпадать с раундовыми ключами из RFC.
-	initANFTables()
+	initCTTables()
 	rk := expandKeyCT(rfcKey)
 	for i, want := range rfcRoundKeys {
 		expectHex(t, "constant-time round key", blockBytes(rk[i]), want)

@@ -39,7 +39,7 @@ func TestBitslicedMatchesSingleBlock(t *testing.T) {
 				t.Fatal(err)
 			}
 			n := c.BlockSize()
-			for _, blocks := range []int{0, 1, 2, 3, 7, 13, 14, 15, 63, 64, 65, 77, 78, 133} {
+			for _, blocks := range []int{0, 1, 2, 3, 6, 7, 8, 13, 14, 15, 63, 64, 65, 77, 78, 133} {
 				src := make([]byte, blocks*n)
 				r.Read(src)
 				for dir, f := range map[string]struct {
@@ -129,6 +129,23 @@ func TestMagmaTCTAllInputs(t *testing.T) {
 		}
 		if got := magmaTCT(x); got != want {
 			t.Fatalf("t(%#x) = %#x, want %#x", x, got, want)
+		}
+	}
+}
+
+// Каждое значение байта на каждой из 16 позиций в одиночном безтабличном пути.
+func TestCTSBoxAllBytesAllPositions(t *testing.T) {
+	for v := 0; v < 256; v++ {
+		var in, s, inv [BlockSize]byte
+		for j := range in {
+			in[j] = byte(v + 17*j)
+			s[j], inv[j] = sBox[in[j]], sBoxInv[in[j]]
+		}
+		if got := ctS(loadBlock(in[:])); got != loadBlock(s[:]) {
+			t.Fatalf("ctS, v=%d", v)
+		}
+		if got := ctSInv(loadBlock(in[:])); got != loadBlock(inv[:]) {
+			t.Fatalf("ctSInv, v=%d", v)
 		}
 	}
 }
