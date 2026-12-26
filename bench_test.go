@@ -337,22 +337,25 @@ func BenchmarkParallel(b *testing.B) {
 // начинают окупаться (пороги на горутину - в batch.go). Имеет смысл на
 // многоядерной машине; на одном CPU обе строки одинаковы.
 func BenchmarkThreshold(b *testing.B) {
-	c := mustBenchCipher(b, benchCiphers[0])
-	for _, pc := range parallelCases {
-		for _, size := range []int{4 << 10, 8 << 10, 16 << 10, 32 << 10, 64 << 10, 256 << 10, 1 << 20} {
-			for _, w := range []int{1, -1} {
-				label := "sequential"
-				if w == -1 {
-					label = "auto"
-				}
-				b.Run(fmt.Sprintf("%s/%s/%s", pc.name, sizeLabel(size), label), func(b *testing.B) {
-					op := pc.setup(b, c, size, w)
-					b.SetBytes(int64(size))
-					b.ResetTimer()
-					for i := 0; i < b.N; i++ {
-						op()
+	// Табличный и безтабличный «Кузнечик»: у них разные пороги.
+	for _, d := range []benchCipherDef{benchCiphers[0], benchCiphers[2]} {
+		c := mustBenchCipher(b, d)
+		for _, pc := range parallelCases {
+			for _, size := range []int{4 << 10, 8 << 10, 16 << 10, 32 << 10, 64 << 10, 256 << 10, 1 << 20} {
+				for _, w := range []int{1, -1} {
+					label := "sequential"
+					if w == -1 {
+						label = "auto"
 					}
-				})
+					b.Run(fmt.Sprintf("%s/%s/%s/%s", d.name, pc.name, sizeLabel(size), label), func(b *testing.B) {
+						op := pc.setup(b, c, size, w)
+						b.SetBytes(int64(size))
+						b.ResetTimer()
+						for i := 0; i < b.N; i++ {
+							op()
+						}
+					})
+				}
 			}
 		}
 	}

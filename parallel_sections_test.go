@@ -8,11 +8,12 @@ import (
 	"testing"
 )
 
-// setChunks задаёт один порог всем классам и возвращает функцию отката.
+// setChunks задаёт один размер куска всем классам и возвращает функцию отката.
 func setChunks(size int) func() {
-	table, slow, other := minChunkTable, minChunkSlow, minChunkOther
-	minChunkTable, minChunkSlow, minChunkOther = size, size, size
-	return func() { minChunkTable, minChunkSlow, minChunkOther = table, slow, other }
+	table, slow, other := grainTable, grainSlow, grainOther
+	g := grain{start: 2 * size, chunk: size}
+	grainTable, grainSlow, grainOther = g, g, g
+	return func() { grainTable, grainSlow, grainOther = table, slow, other }
 }
 
 func smallChunks(t testing.TB, size int) {

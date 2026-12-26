@@ -154,7 +154,7 @@ func cfbDecryptBlocks(b cipher.Block, hist, dst, src []byte) {
 func (s *fbStream) decryptBulk(dst, src []byte) int {
 	n := len(s.ks)
 	nb := len(src) / n
-	parts := workersFor(s.workers, nb*n, minChunk(s.block))
+	parts := workersFor(s.workers, nb*n, grainFor(s.block))
 	if s.started { // дослать в регистр последний блок шифртекста
 		copy(s.reg, s.reg[n:])
 		copy(s.reg[len(s.reg)-n:], s.feed)
@@ -196,7 +196,7 @@ func NewCFBDecrypterParallel(block cipher.Block, iv []byte, workers int) (cipher
 func ghashParallelUpdate(y, h *[16]byte, data []byte, workers int) {
 	parts := 1
 	if workers != 0 {
-		parts = workersFor(workers, len(data), minChunkSlow)
+		parts = workersFor(workers, len(data), grainSlow)
 	}
 	if parts <= 1 {
 		ghashUpdate(y, h, data)

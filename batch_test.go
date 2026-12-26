@@ -144,11 +144,11 @@ func TestWorkersFor(t *testing.T) {
 		{4, 10000, 4},
 		{8, 400, 4},
 	} {
-		if got := workersFor(tc.req, tc.n, 100); got != tc.want {
+		if got := workersFor(tc.req, tc.n, grain{start: 200, chunk: 100}); got != tc.want {
 			t.Errorf("workersFor(%d, %d) = %d, want %d", tc.req, tc.n, got, tc.want)
 		}
 	}
-	if got := workersFor(-1, 1<<30, 100); got < 1 {
+	if got := workersFor(-1, 1<<30, grain{start: 200, chunk: 100}); got < 1 {
 		t.Errorf("workersFor(0, ...) = %d", got)
 	}
 }
@@ -199,24 +199,44 @@ func TestCounterCTMatchesFast(t *testing.T) {
 }
 
 // Порог зависит от скорости шифра.
-func TestMinChunk(t *testing.T) {
+func TestGrainFor(t *testing.T) {
 	key := make([]byte, KeySize)
 	for name, c := range map[string]struct {
 		mk   func([]byte) (cipher.Block, error)
-		want int
+		want grain
 	}{
-		"kuznechik":    {NewCipher, minChunkTable},
-		"magma":        {NewMagma, minChunkTable},
-		"kuznechik-ct": {NewCipherConstantTime, minChunkSlow},
-		"magma-ct":     {NewMagmaConstantTime, minChunkSlow},
-		"aes":          {aes.NewCipher, minChunkOther},
+		"kuznechik":    {NewCipher, grainTable},
+		"magma":        {NewMagma, grainTable},
+		"kuznechik-ct": {NewCipherConstantTime, grainSlow},
+		"magma-ct":     {NewMagmaConstantTime, grainSlow},
+		"aes":          {aes.NewCipher, grainOther},
 	} {
 		b, err := c.mk(key)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got := minChunk(b); got != c.want {
-			t.Errorf("%s: %d, want %d", name, got, c.want)
+		if got := grainFor(b); got != c.want {
+			t.Errorf("%s: %v, want %v", name, got, c.want)
+		}
+	}
+}
+
+// Короче start горутины не запускаются, даже если куски набираются.
+func TestWorkersForStart(t *testing.T) {
+	for _, c := range []struct {
+		g       grain
+		n, want int
+	}{
+		{grainTable, 16 << 10, 1},
+		{grainTable, 32<<10 - 1, 1},
+		{grainTable, 32 << 10, 4},
+		{grainSlow, 8 << 10, 1},
+		{grainSlow, 16 << 10, 8},
+		{grainOther, 31 << 10, 1},
+		{grainOther, 32 << 10, 2},
+	} {
+		if got := workersFor(8, c.n, c.g); got != c.want {
+			t.Errorf("%v, %d bytes: %d, want %d", c.g, c.n, got, c.want)
 		}
 	}
 }

@@ -137,7 +137,7 @@ func newStreamCoder(key, header []byte, o StreamOptions) (*streamCoder, error) {
 	chunk := int(binary.BigEndian.Uint32(header[4:8]))
 	perPack := 1
 	if o.Workers != 0 {
-		perPack = max(1, min(workersFor(o.Workers, streamMaxBatch, minChunkSlow), streamMaxBatch/chunk))
+		perPack = max(1, min(workersFor(o.Workers, streamMaxBatch, grainSlow), streamMaxBatch/chunk))
 	}
 	return &streamCoder{
 		aead: aead, header: append([]byte(nil), header...),
@@ -226,7 +226,7 @@ func streamNonce(index uint64, last bool) []byte {
 func (c *streamCoder) forChunks(count, size int, f func(i int)) {
 	parts := 1
 	if c.workers != 0 {
-		parts = max(1, min(count, workersFor(c.workers, size, minChunkSlow)))
+		parts = max(1, min(count, workersFor(c.workers, size, grainSlow)))
 	}
 	runParallel(parts, func(p int) {
 		lo, hi := partRange(count, parts, p)

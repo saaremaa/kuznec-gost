@@ -27,34 +27,41 @@ func putScratch(s *scratch) {
 // batchBlocks - число блоков, обрабатываемых за один пакет ключевого потока.
 const batchBlocks = 64
 
-// Наименьший объём данных в байтах, который имеет смысл передать одной
-// дополнительной горутине: ниже него затраты на запуск и ожидание перевешивают
-// выигрыш. Порог тем меньше, чем медленнее шифр или режим. Это переменные
-// только для того, чтобы тесты могли включать параллельные пути на небольших
-// данных.
+// grain - пороги параллелизма. Сообщение короче start обрабатывается в
+// вызывающей горутине; более длинное делится так, чтобы каждой горутине
+// досталось не меньше chunk байт. Это разные величины: на малых сообщениях
+// запуск и ожидание горутин стоят дороже самой работы, а на больших мелкое
+// деление позволяет занять все ядра.
+type grain struct{ start, chunk int }
+
+// Значения подобраны по BenchmarkThreshold на Xeon E3-1270 V2 (4 ядра, 8
+// потоков); для безтабличных шифров не измерялись. Это переменные только для
+// того, чтобы тесты могли включать параллельные пути на небольших данных.
 var (
-	// Табличные «Кузнечик» и «Магма»: порядка 100-200 МБ/с на ядро.
-	minChunkTable = 8 << 10
-	// MGM, GHASH и безтабличные шифры: в несколько раз медленнее.
-	minChunkSlow = 2 << 10
+	// Табличные «Кузнечик» и «Магма»: на 16 КиБ горутины замедляли ECB,
+	// расшифрование CBC и CTR, с 32 КиБ ускоряли.
+	grainTable = grain{start: 32 << 10, chunk: 8 << 10}
+	// MGM, GHASH и безтабличные шифры. MGM на 4 и 8 КиБ замедлялся, с 16 КиБ
+	// ускорялся.
+	grainSlow = grain{start: 16 << 10, chunk: 2 << 10}
 	// Чужой шифр может быть очень быстрым (например, AES с AES-NI).
-	minChunkOther = 16 << 10
+	grainOther = grain{start: 32 << 10, chunk: 16 << 10}
 )
 
-// minChunk возвращает порог для режимов, время которых определяется шифром b.
-func minChunk(b cipher.Block) int {
+// grainFor возвращает пороги для режимов, время которых определяется шифром b.
+func grainFor(b cipher.Block) grain {
 	switch c := b.(type) {
 	case *kuznechik:
-		return minChunkTable
+		return grainTable
 	case *kuznechikCT:
-		return minChunkSlow
+		return grainSlow
 	case *magma:
 		if c.ct {
-			return minChunkSlow
+			return grainSlow
 		}
-		return minChunkTable
+		return grainTable
 	}
-	return minChunkOther
+	return grainOther
 }
 
 // batchCipher реализуется шифрами, которые обрабатывают несколько независимых
@@ -96,14 +103,17 @@ func decryptBlocks(b cipher.Block, dst, src []byte) {
 // requested < 0 означает "по одной на CPU" (GOMAXPROCS); 0 и 1 означают
 // последовательную обработку (таким образом, нулевое значение поля workers у
 // режима задаёт последовательный режим). Результат никогда не превышает
-// nbytes/chunk, поэтому небольшие входные данные всегда обрабатываются
+// nbytes/g.chunk, а при nbytes < g.start равен 1: такие данные обрабатываются
 // последовательно.
-func workersFor(requested, nbytes, chunk int) int {
+func workersFor(requested, nbytes int, g grain) int {
+	if nbytes < g.start {
+		return 1
+	}
 	w := requested
 	if w < 0 {
 		w = runtime.GOMAXPROCS(0)
 	}
-	if limit := nbytes / chunk; w > limit {
+	if limit := nbytes / g.chunk; w > limit {
 		w = limit
 	}
 	if w < 1 {
@@ -228,7 +238,7 @@ func ctrXORBlocks(b cipher.Block, ctr []byte, incStart int, dst, src []byte, sec
 func ctrXORParallel(b cipher.Block, ctr []byte, incStart int, dst, src []byte, workers int, secret bool) {
 	n := len(ctr)
 	nb := len(src) / n
-	parts := workersFor(workers, len(src), minChunk(b))
+	parts := workersFor(workers, len(src), grainFor(b))
 	if parts <= 1 {
 		ctrXORBlocks(b, ctr, incStart, dst[:nb*n], src[:nb*n], secret)
 		return
@@ -258,7 +268,7 @@ func ctrXORParallel(b cipher.Block, ctr []byte, incStart int, dst, src []byte, w
 func ecbBlocks(b cipher.Block, decrypt bool, dst, src []byte, workers int) {
 	n := b.BlockSize()
 	nb := len(src) / n
-	parts := workersFor(workers, len(src), minChunk(b))
+	parts := workersFor(workers, len(src), grainFor(b))
 	if parts <= 1 {
 		ecbRun(b, decrypt, dst[:nb*n], src[:nb*n])
 		return

@@ -167,7 +167,7 @@ func (c *cbc) decryptBulk(dst, src []byte) {
 	}
 	newReg := c.next
 	cbcHistory(newReg, c.reg, src, n, nb)
-	parts := workersFor(c.workers, len(src), minChunk(c.block))
+	parts := workersFor(c.workers, len(src), grainFor(c.block))
 	if parts <= 1 {
 		cbcDecryptBlocks(c.block, c.reg, dst[:nb*n], src[:nb*n])
 	} else {
@@ -280,7 +280,7 @@ func (s *fbStream) XORKeyStream(dst, src []byte) {
 	for len(src) > 0 {
 		if s.ksPos == len(s.ks) {
 			if s.decrypt && !s.ofb && len(src) >= bsMinKuznechik*len(s.ks) &&
-				(isBitsliced(s.block) || s.workers != 0 && workersFor(s.workers, len(src), minChunk(s.block)) > 1) {
+				(isBitsliced(s.block) || s.workers != 0 && workersFor(s.workers, len(src), grainFor(s.block)) > 1) {
 				done := s.decryptBulk(dst, src)
 				dst, src = dst[done:], src[done:]
 				continue
