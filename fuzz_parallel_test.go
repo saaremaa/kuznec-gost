@@ -21,9 +21,7 @@ func FuzzParallelModes(f *testing.F) {
 	f.Add(uint8(3), uint8(5), uint8(3), uint8(100), bytes.Repeat([]byte{0x01, 0x80}, 200))
 
 	f.Fuzz(func(t *testing.T, sel, wsel, ksel, split uint8, in []byte) {
-		old := parallelMinChunk
-		parallelMinChunk = 64
-		defer func() { parallelMinChunk = old }()
+		defer setChunks(64)()
 
 		// Первые 32 байта - ключ (дополненный нулями), остальное - данные.
 		key := make([]byte, MagmaKeySize)

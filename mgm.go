@@ -254,7 +254,7 @@ func (m *mgm) macBlocks(z, sum, data []byte) {
 	if nb == 0 {
 		return
 	}
-	parts := workersFor(m.workers, len(data))
+	parts := workersFor(m.workers, len(data), minChunkSlow)
 	if parts <= 1 {
 		var part [16]byte
 		m.macRange(z, data, 0, nb, part[:n])

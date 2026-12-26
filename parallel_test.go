@@ -16,9 +16,7 @@ type plainBlock struct{ cipher.Block }
 // forceParallel заставляет даже малые входные данные идти по параллельным путям.
 func forceParallel(t *testing.T) {
 	t.Helper()
-	old := parallelMinChunk
-	parallelMinChunk = 64
-	t.Cleanup(func() { parallelMinChunk = old })
+	t.Cleanup(setChunks(64))
 }
 
 var testWorkers = []int{-1, 0, 1, 2, 3, 5, 16}

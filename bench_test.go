@@ -334,12 +334,12 @@ func BenchmarkParallel(b *testing.B) {
 
 // BenchmarkThreshold: последовательный режим против автоматического
 // параллелизма на сообщениях от 4 КиБ до 1 МиБ, чтобы найти, где горутины
-// начинают окупаться (встроенный предел - 16 КиБ на горутину). Имеет смысл на
+// начинают окупаться (пороги на горутину - в batch.go). Имеет смысл на
 // многоядерной машине; на одном CPU обе строки одинаковы.
 func BenchmarkThreshold(b *testing.B) {
 	c := mustBenchCipher(b, benchCiphers[0])
 	for _, pc := range parallelCases {
-		for _, size := range []int{4 << 10, 16 << 10, 32 << 10, 64 << 10, 256 << 10, 1 << 20} {
+		for _, size := range []int{4 << 10, 8 << 10, 16 << 10, 32 << 10, 64 << 10, 256 << 10, 1 << 20} {
 			for _, w := range []int{1, -1} {
 				label := "sequential"
 				if w == -1 {

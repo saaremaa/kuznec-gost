@@ -53,7 +53,7 @@ func (c *sectionCursor) take(limit int) (cipher.Block, int, error) {
 	return c.block, count, nil
 }
 
-// waveChunks - сколько порций по parallelMinChunk на горутину готовится за
+// waveChunks - сколько порций по chunk байт на горутину готовится за
 // один проход.
 const waveChunks = 4
 
@@ -61,8 +61,8 @@ const waveChunks = 4
 // их в parts горутинах. plan вызывается последовательно, по порядку блоков и
 // раньше, чем начнётся выполнение заданий той же волны. При ошибке смены ключа
 // уже запланированные задания выполняются, как и в последовательном режиме.
-func (c *sectionCursor) parallel(n, nb, parts int, plan func(b cipher.Block, lo, hi int) func()) error {
-	piece := max(parallelMinChunk/n, 1)
+func (c *sectionCursor) parallel(n, nb, parts, chunk int, plan func(b cipher.Block, lo, hi int) func()) error {
+	piece := max(chunk/n, 1)
 	wave := waveChunks * parts * piece
 	var tasks []func()
 	var err error
@@ -94,11 +94,11 @@ func (c *sectionCursor) parallel(n, nb, parts int, plan func(b cipher.Block, lo,
 // ctrSections накладывает гамму CTR на целые блоки. ctr - счётчик первого
 // блока; вызывающий код гарантирует, что он не переполнится, и после вызова
 // ctr указывает на следующий блок.
-func ctrSections(cur *sectionCursor, ctr []byte, incStart int, dst, src []byte, parts int) error {
+func ctrSections(cur *sectionCursor, ctr []byte, incStart int, dst, src []byte, parts, chunk int) error {
 	n := len(ctr)
 	nb := len(src) / n
 	base := append([]byte(nil), ctr...)
-	err := cur.parallel(n, nb, parts, func(b cipher.Block, lo, hi int) func() {
+	err := cur.parallel(n, nb, parts, chunk, func(b cipher.Block, lo, hi int) func() {
 		local := append([]byte(nil), base...)
 		addCounter(local[incStart:], uint64(lo))
 		return func() {
@@ -111,11 +111,11 @@ func ctrSections(cur *sectionCursor, ctr []byte, incStart int, dst, src []byte, 
 
 // chainedSections расшифровывает CBC или CFB, где блоку нужен предыдущий блок
 // шифртекста. reg - блок перед src; после вызова в нём последний блок src.
-func chainedSections(cur *sectionCursor, reg, dst, src []byte, parts int,
+func chainedSections(cur *sectionCursor, reg, dst, src []byte, parts, chunk int,
 	run func(b cipher.Block, hist, dst, src []byte)) error {
 	n := len(reg)
 	nb := len(src) / n
-	return cur.parallel(n, nb, parts, func(b cipher.Block, lo, hi int) func() {
+	return cur.parallel(n, nb, parts, chunk, func(b cipher.Block, lo, hi int) func() {
 		// Копии берутся до запуска заданий: dst может совпадать с src.
 		hist := append([]byte(nil), reg...)
 		copy(reg, src[(hi-1)*n:hi*n])
@@ -154,7 +154,7 @@ func cfbDecryptBlocks(b cipher.Block, hist, dst, src []byte) {
 func (s *fbStream) decryptBulk(dst, src []byte) int {
 	n := len(s.ks)
 	nb := len(src) / n
-	parts := workersFor(s.workers, nb*n)
+	parts := workersFor(s.workers, nb*n, minChunk(s.block))
 	if s.started { // дослать в регистр последний блок шифртекста
 		copy(s.reg, s.reg[n:])
 		copy(s.reg[len(s.reg)-n:], s.feed)
@@ -196,7 +196,7 @@ func NewCFBDecrypterParallel(block cipher.Block, iv []byte, workers int) (cipher
 func ghashParallelUpdate(y, h *[16]byte, data []byte, workers int) {
 	parts := 1
 	if workers != 0 {
-		parts = workersFor(workers, len(data))
+		parts = workersFor(workers, len(data), minChunkSlow)
 	}
 	if parts <= 1 {
 		ghashUpdate(y, h, data)

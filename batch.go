@@ -27,11 +27,35 @@ func putScratch(s *scratch) {
 // batchBlocks - число блоков, обрабатываемых за один пакет ключевого потока.
 const batchBlocks = 64
 
-// parallelMinChunk - наименьший объём данных в байтах, который имеет смысл
-// передать одной дополнительной горутине: ниже него затраты на запуск и ожидание
-// горутин перевешивают выигрыш. Это переменная только для того, чтобы тесты могли
-// принудительно включать параллельные пути на небольших входных данных.
-var parallelMinChunk = 16 << 10
+// Наименьший объём данных в байтах, который имеет смысл передать одной
+// дополнительной горутине: ниже него затраты на запуск и ожидание перевешивают
+// выигрыш. Порог тем меньше, чем медленнее шифр или режим. Это переменные
+// только для того, чтобы тесты могли включать параллельные пути на небольших
+// данных.
+var (
+	// Табличные «Кузнечик» и «Магма»: порядка 100-200 МБ/с на ядро.
+	minChunkTable = 8 << 10
+	// MGM, GHASH и безтабличные шифры: в несколько раз медленнее.
+	minChunkSlow = 2 << 10
+	// Чужой шифр может быть очень быстрым (например, AES с AES-NI).
+	minChunkOther = 16 << 10
+)
+
+// minChunk возвращает порог для режимов, время которых определяется шифром b.
+func minChunk(b cipher.Block) int {
+	switch c := b.(type) {
+	case *kuznechik:
+		return minChunkTable
+	case *kuznechikCT:
+		return minChunkSlow
+	case *magma:
+		if c.ct {
+			return minChunkSlow
+		}
+		return minChunkTable
+	}
+	return minChunkOther
+}
 
 // batchCipher реализуется шифрами, которые обрабатывают несколько независимых
 // блоков быстрее, чем по одному (за счёт чередования). Оба метода принимают
@@ -72,14 +96,14 @@ func decryptBlocks(b cipher.Block, dst, src []byte) {
 // requested < 0 означает "по одной на CPU" (GOMAXPROCS); 0 и 1 означают
 // последовательную обработку (таким образом, нулевое значение поля workers у
 // режима задаёт последовательный режим). Результат никогда не превышает
-// nbytes/parallelMinChunk, поэтому небольшие входные данные всегда обрабатываются
+// nbytes/chunk, поэтому небольшие входные данные всегда обрабатываются
 // последовательно.
-func workersFor(requested, nbytes int) int {
+func workersFor(requested, nbytes, chunk int) int {
 	w := requested
 	if w < 0 {
 		w = runtime.GOMAXPROCS(0)
 	}
-	if limit := nbytes / parallelMinChunk; w > limit {
+	if limit := nbytes / chunk; w > limit {
 		w = limit
 	}
 	if w < 1 {
@@ -204,7 +228,7 @@ func ctrXORBlocks(b cipher.Block, ctr []byte, incStart int, dst, src []byte, sec
 func ctrXORParallel(b cipher.Block, ctr []byte, incStart int, dst, src []byte, workers int, secret bool) {
 	n := len(ctr)
 	nb := len(src) / n
-	parts := workersFor(workers, len(src))
+	parts := workersFor(workers, len(src), minChunk(b))
 	if parts <= 1 {
 		ctrXORBlocks(b, ctr, incStart, dst[:nb*n], src[:nb*n], secret)
 		return
@@ -234,7 +258,7 @@ func ctrXORParallel(b cipher.Block, ctr []byte, incStart int, dst, src []byte, w
 func ecbBlocks(b cipher.Block, decrypt bool, dst, src []byte, workers int) {
 	n := b.BlockSize()
 	nb := len(src) / n
-	parts := workersFor(workers, len(src))
+	parts := workersFor(workers, len(src), minChunk(b))
 	if parts <= 1 {
 		ecbRun(b, decrypt, dst[:nb*n], src[:nb*n])
 		return

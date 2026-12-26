@@ -387,14 +387,15 @@ func (s *ctrACPKM) bulk(dst, src []byte) (int, error) {
 	}
 	// Безтабличному шифру пакеты выгодны и без горутин.
 	sliced := nb >= bsMinKuznechik && isBitsliced(s.cursor.block)
-	if !sliced && (s.workers == 0 || workersFor(s.workers, nb*n) <= 1) {
+	chunk := minChunk(s.cursor.block)
+	if !sliced && (s.workers == 0 || workersFor(s.workers, nb*n, chunk) <= 1) {
 		return 0, nil
 	}
 	end := append([]byte(nil), s.ctr[s.incStart:]...)
 	if addCounter(end, uint64(nb)) || (s.rfcMax || s.keyStream) && end[0]&0x80 != 0 {
 		return 0, nil
 	}
-	err := ctrSections(&s.cursor, s.ctr, s.incStart, dst[:nb*n], src[:nb*n], workersFor(s.workers, nb*n))
+	err := ctrSections(&s.cursor, s.ctr, s.incStart, dst[:nb*n], src[:nb*n], workersFor(s.workers, nb*n, chunk), chunk)
 	return nb * n, err
 }
 

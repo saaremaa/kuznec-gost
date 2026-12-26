@@ -8,10 +8,15 @@ import (
 	"testing"
 )
 
+// setChunks задаёт один порог всем классам и возвращает функцию отката.
+func setChunks(size int) func() {
+	table, slow, other := minChunkTable, minChunkSlow, minChunkOther
+	minChunkTable, minChunkSlow, minChunkOther = size, size, size
+	return func() { minChunkTable, minChunkSlow, minChunkOther = table, slow, other }
+}
+
 func smallChunks(t testing.TB, size int) {
-	old := parallelMinChunk
-	parallelMinChunk = size
-	t.Cleanup(func() { parallelMinChunk = old })
+	t.Cleanup(setChunks(size))
 }
 
 // feed прогоняет src через поток кусками случайной длины, на месте.

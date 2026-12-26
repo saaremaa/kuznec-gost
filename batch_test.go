@@ -2,6 +2,7 @@ package kuznec
 
 import (
 	"bytes"
+	"crypto/aes"
 	"crypto/cipher"
 	"math/rand"
 	"testing"
@@ -135,9 +136,6 @@ func TestRunParallelRepanics(t *testing.T) {
 }
 
 func TestWorkersFor(t *testing.T) {
-	old := parallelMinChunk
-	parallelMinChunk = 100
-	defer func() { parallelMinChunk = old }()
 	for _, tc := range []struct{ req, n, want int }{
 		{0, 10000, 1},
 		{1, 10000, 1},
@@ -146,11 +144,11 @@ func TestWorkersFor(t *testing.T) {
 		{4, 10000, 4},
 		{8, 400, 4},
 	} {
-		if got := workersFor(tc.req, tc.n); got != tc.want {
+		if got := workersFor(tc.req, tc.n, 100); got != tc.want {
 			t.Errorf("workersFor(%d, %d) = %d, want %d", tc.req, tc.n, got, tc.want)
 		}
 	}
-	if got := workersFor(-1, 1<<30); got < 1 {
+	if got := workersFor(-1, 1<<30, 100); got < 1 {
 		t.Errorf("workersFor(0, ...) = %d", got)
 	}
 }
@@ -196,6 +194,29 @@ func TestCounterCTMatchesFast(t *testing.T) {
 		incCounterCT(ct)
 		if !bytes.Equal(fast, ct) {
 			t.Fatalf("incCounterCT(%x) = %x, incCounter gives %x", a, ct, fast)
+		}
+	}
+}
+
+// Порог зависит от скорости шифра.
+func TestMinChunk(t *testing.T) {
+	key := make([]byte, KeySize)
+	for name, c := range map[string]struct {
+		mk   func([]byte) (cipher.Block, error)
+		want int
+	}{
+		"kuznechik":    {NewCipher, minChunkTable},
+		"magma":        {NewMagma, minChunkTable},
+		"kuznechik-ct": {NewCipherConstantTime, minChunkSlow},
+		"magma-ct":     {NewMagmaConstantTime, minChunkSlow},
+		"aes":          {aes.NewCipher, minChunkOther},
+	} {
+		b, err := c.mk(key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := minChunk(b); got != c.want {
+			t.Errorf("%s: %d, want %d", name, got, c.want)
 		}
 	}
 }

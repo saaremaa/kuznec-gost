@@ -270,12 +270,12 @@ func (g *gcmACPKM) gctrTo(out, icb0, data []byte) {
 	defer clear(ks[:])
 	start := 0
 	if g.workers != 0 {
-		if nb := len(data) / g.blockSize; workersFor(g.workers, nb*g.blockSize) > 1 {
+		if nb := len(data) / g.blockSize; workersFor(g.workers, nb*g.blockSize, minChunk(g.block)) > 1 {
 			start = nb * g.blockSize
 			// Здесь ctr указывает на первый блок, а не на предыдущий.
 			incCounter(ctr[g.nonceSize:])
 			if err := ctrSections(&cursor, ctr, g.nonceSize, out[:start], data[:start],
-				workersFor(g.workers, start)); err != nil {
+				workersFor(g.workers, start, minChunk(g.block)), minChunk(g.block)); err != nil {
 				panic(err)
 			}
 			addCounter(ctr[g.nonceSize:], ^uint64(0)>>(64-8*(g.blockSize-g.nonceSize))) // шаг назад
