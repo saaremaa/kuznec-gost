@@ -207,7 +207,7 @@ func TestGrainFor(t *testing.T) {
 	}{
 		"kuznechik":    {NewCipher, grainTable},
 		"magma":        {NewMagma, grainTable},
-		"kuznechik-ct": {NewCipherConstantTime, grainSlow},
+		"kuznechik-ct": {NewCipherConstantTime, grainSliced},
 		"magma-ct":     {NewMagmaConstantTime, grainSlow},
 		"aes":          {aes.NewCipher, grainOther},
 	} {
@@ -232,11 +232,34 @@ func TestWorkersForStart(t *testing.T) {
 		{grainTable, 32 << 10, 4},
 		{grainSlow, 8 << 10, 1},
 		{grainSlow, 16 << 10, 8},
+		{grainSliced, 8<<10 - 1, 1},
+		{grainSliced, 8 << 10, 4},
 		{grainOther, 31 << 10, 1},
 		{grainOther, 32 << 10, 2},
 	} {
 		if got := workersFor(8, c.n, c.g); got != c.want {
 			t.Errorf("%v, %d bytes: %d, want %d", c.g, c.n, got, c.want)
+		}
+	}
+}
+
+// MGM берёт меньший из порогов: свой или порог медленного шифра.
+func TestGrainForMGM(t *testing.T) {
+	for name, c := range map[string]struct {
+		mk   func([]byte) (cipher.Block, error)
+		want grain
+	}{
+		"kuznechik":    {NewCipher, grainSlow},
+		"kuznechik-ct": {NewCipherConstantTime, grainSliced},
+		"magma-ct":     {NewMagmaConstantTime, grainSlow},
+		"aes":          {aes.NewCipher, grainSlow},
+	} {
+		b, err := c.mk(make([]byte, KeySize))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := grainForMGM(b); got != c.want {
+			t.Errorf("%s: %v, want %v", name, got, c.want)
 		}
 	}
 }
