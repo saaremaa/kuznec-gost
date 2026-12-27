@@ -53,6 +53,21 @@ func (c *sectionCursor) take(limit int) (cipher.Block, int, error) {
 	return c.block, count, nil
 }
 
+// minParallelSection - наименьшая длина секции, при которой данные делятся
+// между горутинами. Ключи секций выводятся последовательно, и на коротких
+// секциях они занимают почти всё время: на E3-1270 V2 при секции 64 байта
+// параллельный CTR-ACPKM был в 1,6-1,8 раза медленнее последовательного, при
+// 512 байтах уже быстрее. Переменная - для тестов.
+var minParallelSection = 512
+
+// partsFor - workersFor с учётом длины секции; n - размер блока.
+func (c *sectionCursor) partsFor(workers, nbytes, n int, g grain) int {
+	if c.sectionBlocks*n < minParallelSection {
+		return 1
+	}
+	return workersFor(workers, nbytes, g)
+}
+
 // waveChunks - сколько порций по chunk байт на горутину готовится за
 // один проход.
 const waveChunks = 4

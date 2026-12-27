@@ -11,9 +11,14 @@ import (
 // setChunks задаёт один размер куска всем классам и возвращает функцию отката.
 func setChunks(size int) func() {
 	table, slow, sliced, other := grainTable, grainSlow, grainSliced, grainOther
+	section := minParallelSection
+	minParallelSection = 0 // короткие секции тоже должны идти параллельным путём
 	g := grain{start: 2 * size, chunk: size}
 	grainTable, grainSlow, grainSliced, grainOther = g, g, g, g
-	return func() { grainTable, grainSlow, grainSliced, grainOther = table, slow, sliced, other }
+	return func() {
+		grainTable, grainSlow, grainSliced, grainOther = table, slow, sliced, other
+		minParallelSection = section
+	}
 }
 
 func smallChunks(t testing.TB, size int) {
@@ -207,5 +212,15 @@ func TestParallelSectionError(t *testing.T) {
 	got, gp := run(4)
 	if wp != boom || gp != boom || !bytes.Equal(got, want) {
 		t.Fatalf("sequential %v, parallel %v", wp, gp)
+	}
+}
+
+// При коротких секциях данные не делятся между горутинами.
+func TestShortSectionsStaySequential(t *testing.T) {
+	for _, c := range []struct{ section, want int }{{64, 1}, {496, 1}, {512, 4}, {4096, 4}} {
+		cur := sectionCursor{sectionBlocks: c.section / BlockSize}
+		if got := cur.partsFor(4, 1<<20, BlockSize, grainTable); got != min(c.want, workersFor(4, 1<<20, grainTable)) {
+			t.Errorf("section %d: %d parts", c.section, got)
+		}
 	}
 }

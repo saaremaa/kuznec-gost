@@ -197,8 +197,8 @@ func (c *cbcMaster) CryptBlocks(dst, src []byte) {
 		panic("kuznec: CBC-ACPKM-Master: output smaller than input")
 	}
 	gr := grainFor(c.cursor.block)
-	if c.decrypt && c.workers != 0 && workersFor(c.workers, len(src), gr) > 1 {
-		if err := chainedSections(&c.cursor, c.prev, dst, src, workersFor(c.workers, len(src), gr), gr.chunk, cbcDecryptBlocks); err != nil {
+	if c.decrypt && c.workers != 0 && c.cursor.partsFor(c.workers, len(src), len(c.prev), gr) > 1 {
+		if err := chainedSections(&c.cursor, c.prev, dst, src, c.cursor.partsFor(c.workers, len(src), len(c.prev), gr), gr.chunk, cbcDecryptBlocks); err != nil {
 			panic(err)
 		}
 		return
@@ -286,9 +286,9 @@ func (s *cfbMaster) XORKeyStream(dst, src []byte) {
 	for len(src) > 0 {
 		if s.ksPos == s.n {
 			// workers задаётся только для расшифрования.
-			if gr := grainFor(s.cursor.block); s.workers != 0 && workersFor(s.workers, len(src), gr) > 1 {
+			if gr := grainFor(s.cursor.block); s.workers != 0 && s.cursor.partsFor(s.workers, len(src), s.n, gr) > 1 {
 				done := len(src) / s.n * s.n
-				err := chainedSections(&s.cursor, s.reg, dst[:done], src[:done], workersFor(s.workers, done, gr), gr.chunk, cfbDecryptBlocks)
+				err := chainedSections(&s.cursor, s.reg, dst[:done], src[:done], s.cursor.partsFor(s.workers, done, s.n, gr), gr.chunk, cfbDecryptBlocks)
 				if err != nil {
 					panic(err)
 				}

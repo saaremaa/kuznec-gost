@@ -388,14 +388,14 @@ func (s *ctrACPKM) bulk(dst, src []byte) (int, error) {
 	// Безтабличному шифру пакеты выгодны и без горутин.
 	sliced := nb >= bsMinKuznechik && isBitsliced(s.cursor.block)
 	gr := grainFor(s.cursor.block)
-	if !sliced && (s.workers == 0 || workersFor(s.workers, nb*n, gr) <= 1) {
+	if !sliced && (s.workers == 0 || s.cursor.partsFor(s.workers, nb*n, n, gr) <= 1) {
 		return 0, nil
 	}
 	end := append([]byte(nil), s.ctr[s.incStart:]...)
 	if addCounter(end, uint64(nb)) || (s.rfcMax || s.keyStream) && end[0]&0x80 != 0 {
 		return 0, nil
 	}
-	err := ctrSections(&s.cursor, s.ctr, s.incStart, dst[:nb*n], src[:nb*n], workersFor(s.workers, nb*n, gr), gr.chunk)
+	err := ctrSections(&s.cursor, s.ctr, s.incStart, dst[:nb*n], src[:nb*n], s.cursor.partsFor(s.workers, nb*n, n, gr), gr.chunk)
 	return nb * n, err
 }
 
