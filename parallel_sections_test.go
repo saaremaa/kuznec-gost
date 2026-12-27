@@ -179,34 +179,6 @@ func TestParallelCTRACPKMLimit(t *testing.T) {
 	}
 }
 
-func BenchmarkSectionModes(b *testing.B) {
-	key, buf := make([]byte, 32), make([]byte, 1<<20)
-	cfg := MasterConfig{SectionSize: 4096, KeyFrequency: 4096}
-	for _, w := range []struct {
-		name string
-		n    int
-	}{{"seq", 1}, {"par", -1}} {
-		ctr, _ := NewCTRACPKMParallel(key, key[:8], 4096, w.n)
-		gcm, _ := NewGCMACPKMParallel(key, 4096, w.n)
-		block, _ := NewCipher(key)
-		cfb, _ := NewCFBDecrypterParallel(block, key[:16], w.n)
-		cbc, _ := NewCBCACPKMMasterDecrypterParallel(key, key[:16], cfg, w.n)
-		for name, fn := range map[string]func(){
-			"ctr-acpkm":  func() { ctr.XORKeyStream(buf, buf) },
-			"gcm-acpkm":  func() { gcm.Seal(nil, key[:12], buf, nil) },
-			"cfb-dec":    func() { cfb.XORKeyStream(buf, buf) },
-			"cbc-master": func() { cbc.CryptBlocks(buf, buf) },
-		} {
-			b.Run(name+"/"+w.name, func(b *testing.B) {
-				b.SetBytes(int64(len(buf)))
-				for i := 0; i < b.N; i++ {
-					fn()
-				}
-			})
-		}
-	}
-}
-
 // Отказ смены ключа посреди сообщения: тот же префикс и та же паника.
 func TestParallelSectionError(t *testing.T) {
 	smallChunks(t, 64)
