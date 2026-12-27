@@ -210,7 +210,8 @@ type fbStream struct {
 	started bool
 	decrypt bool
 	ofb     bool
-	workers int // только расшифрование CFB; 0 - последовательный режим
+	workers int    // только расшифрование CFB; 0 - последовательный режим
+	next    []byte // регистр после пакета; выделяется один раз
 }
 
 func newFBStream(block cipher.Block, iv []byte, decrypt, ofb bool) (*fbStream, error) {
@@ -279,8 +280,7 @@ func (s *fbStream) XORKeyStream(dst, src []byte) {
 	}
 	for len(src) > 0 {
 		if s.ksPos == len(s.ks) {
-			if s.decrypt && !s.ofb && len(src) >= bsMinKuznechik*len(s.ks) &&
-				(isBitsliced(s.block) || s.workers != 0 && workersFor(s.workers, len(src), grainFor(s.block)) > 1) {
+			if s.decrypt && !s.ofb && len(src) >= 2*len(s.ks) {
 				done := s.decryptBulk(dst, src)
 				dst, src = dst[done:], src[done:]
 				continue

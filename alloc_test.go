@@ -89,7 +89,15 @@ func TestSectionAllocations(t *testing.T) {
 		}},
 		"gcm-seal": {12, func() { gcm.Seal(out, key[:12], buf, nil) }},
 		"gcm-open": {12, func() { gcm.Open(out, key[:12], sealed, nil) }},
-		"mac":      {0, func() { mac.Reset(); mac.Write(buf); mac.Sum(out) }},
+		"cfb-master": {20, func() {
+			s, _ := NewCFBACPKMMasterDecrypter(key, key[:16], MasterConfig{SectionSize: 32, KeyFrequency: 96})
+			s.XORKeyStream(buf, buf)
+		}},
+		"cbc-master": {20, func() {
+			m, _ := NewCBCACPKMMasterDecrypter(key, key[:16], MasterConfig{SectionSize: 32, KeyFrequency: 96})
+			m.CryptBlocks(buf, buf)
+		}},
+		"mac": {0, func() { mac.Reset(); mac.Write(buf); mac.Sum(out) }},
 	} {
 		if got := testing.AllocsPerRun(20, c.f); got > c.max {
 			t.Errorf("%s: %v allocations, want <= %v", name, got, c.max)

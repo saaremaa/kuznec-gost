@@ -1,9 +1,6 @@
 package kuznec
 
-import (
-	"crypto/cipher"
-	"encoding/binary"
-)
+import "encoding/binary"
 
 // Битовые срезы для безтабличных шифров: 64 блока обрабатываются сразу, бит j
 // каждого слова uint64 относится к блоку j. Схемы S-блоков и линейного
@@ -148,16 +145,4 @@ func bsMagmaBlocks(keys *[magmaRounds]uint32, dst, src []byte, blocks int) {
 	for j := 0; j < blocks; j++ {
 		binary.BigEndian.PutUint64(dst[j*MagmaBlockSize:], res[j])
 	}
-}
-
-// isBitsliced сообщает, что поблочный вызов этого шифра намного дороже
-// пакетного и режиму стоит копить блоки.
-func isBitsliced(b cipher.Block) bool {
-	switch c := b.(type) {
-	case *kuznechikCT:
-		return true
-	case *magma:
-		return c.ct
-	}
-	return false
 }

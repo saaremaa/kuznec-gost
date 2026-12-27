@@ -382,20 +382,21 @@ func (s *ctrACPKM) xor(dst, src []byte) error {
 func (s *ctrACPKM) bulk(dst, src []byte) (int, error) {
 	n := len(s.ctr)
 	nb := len(src) / n
-	if s.exhausted || nb < 2 {
+	// Выработка ключей Master-режимов берёт по нескольку блоков на секцию:
+	// пакеты там не окупают рабочий буфер.
+	if s.exhausted || s.keyStream || nb < 2 {
 		return 0, nil
 	}
-	// Безтабличному шифру пакеты выгодны и без горутин.
-	sliced := nb >= bsMinKuznechik && isBitsliced(s.cursor.block)
-	gr := grainFor(s.cursor.block)
-	if !sliced && (s.workers == 0 || s.cursor.partsFor(s.workers, nb*n, n, gr) <= 1) {
+	var tmp [BlockSize]byte
+	end := tmp[:copy(tmp[:], s.ctr[s.incStart:])]
+	if addCounter(end, uint64(nb)) || s.rfcMax && end[0]&0x80 != 0 {
 		return 0, nil
 	}
-	end := append([]byte(nil), s.ctr[s.incStart:]...)
-	if addCounter(end, uint64(nb)) || (s.rfcMax || s.keyStream) && end[0]&0x80 != 0 {
-		return 0, nil
+	gr, parts := grainFor(s.cursor.block), 1
+	if s.workers != 0 {
+		parts = s.cursor.partsFor(s.workers, nb*n, n, gr)
 	}
-	err := ctrSections(&s.cursor, s.ctr, s.incStart, dst[:nb*n], src[:nb*n], s.cursor.partsFor(s.workers, nb*n, n, gr), gr.chunk)
+	err := ctrSections(&s.cursor, s.ctr, s.incStart, dst[:nb*n], src[:nb*n], parts, gr.chunk)
 	return nb * n, err
 }
 

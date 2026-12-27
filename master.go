@@ -196,11 +196,8 @@ func (c *cbcMaster) CryptBlocks(dst, src []byte) {
 	if len(dst) < len(src) {
 		panic("kuznec: CBC-ACPKM-Master: output smaller than input")
 	}
-	gr := grainFor(c.cursor.block)
-	if c.decrypt && c.workers != 0 && c.cursor.partsFor(c.workers, len(src), len(c.prev), gr) > 1 {
-		if err := chainedSections(&c.cursor, c.prev, dst, src, c.cursor.partsFor(c.workers, len(src), len(c.prev), gr), gr.chunk, cbcDecryptBlocks); err != nil {
-			panic(err)
-		}
+	if c.decrypt && len(src) >= 2*n {
+		c.decryptBulk(dst, src)
 		return
 	}
 	for len(src) > 0 {
@@ -285,13 +282,8 @@ func (s *cfbMaster) XORKeyStream(dst, src []byte) {
 	}
 	for len(src) > 0 {
 		if s.ksPos == s.n {
-			// workers задаётся только для расшифрования.
-			if gr := grainFor(s.cursor.block); s.workers != 0 && s.cursor.partsFor(s.workers, len(src), s.n, gr) > 1 {
-				done := len(src) / s.n * s.n
-				err := chainedSections(&s.cursor, s.reg, dst[:done], src[:done], s.cursor.partsFor(s.workers, done, s.n, gr), gr.chunk, cfbDecryptBlocks)
-				if err != nil {
-					panic(err)
-				}
+			if s.decrypt && len(src) >= 2*s.n {
+				done := s.decryptBulk(dst, src)
 				dst, src = dst[done:], src[done:]
 				continue
 			}
@@ -494,4 +486,58 @@ func (m *omacMaster) Reset() {
 	if err := m.start(); err != nil {
 		panic(err)
 	}
+}
+
+// decryptBulk расшифровывает целые блоки: параллельно, если это задано и
+// окупается, иначе пачками по секциям.
+func (c *cbcMaster) decryptBulk(dst, src []byte) {
+	n := c.n
+	gr, parts := grainFor(c.cursor.block), 1
+	if c.workers != 0 {
+		parts = c.cursor.partsFor(c.workers, len(src), n, gr)
+	}
+	var err error
+	if parts > 1 {
+		err = chainedSections(&c.cursor, c.prev, dst, src, parts, gr.chunk, cbcDecryptBlocks)
+	} else {
+		sc := getScratch()
+		defer putScratch(sc)
+		err = c.cursor.sequential(len(src)/n, func(b cipher.Block, lo, hi int) {
+			copy(c.tmp, src[(hi-1)*n:hi*n]) // до расшифрования: dst может быть src
+			cbcDecryptInto(sc[:], b, c.prev, dst[lo*n:hi*n], src[lo*n:hi*n])
+			copy(c.prev, c.tmp)
+		})
+	}
+	if err != nil {
+		panic(err)
+	}
+}
+
+// decryptBulk расшифровывает целые блоки на границе блока потока и возвращает
+// число обработанных байт.
+func (s *cfbMaster) decryptBulk(dst, src []byte) int {
+	n := s.n
+	done := len(src) / n * n
+	dst, src = dst[:done], src[:done]
+	gr, parts := grainFor(s.cursor.block), 1
+	if s.workers != 0 {
+		parts = s.cursor.partsFor(s.workers, done, n, gr)
+	}
+	var err error
+	if parts > 1 {
+		err = chainedSections(&s.cursor, s.reg, dst, src, parts, gr.chunk, cfbDecryptBlocks)
+	} else {
+		tmp := s.feed[:n] // feed свободен между блоками
+		sc := getScratch()
+		defer putScratch(sc)
+		err = s.cursor.sequential(done/n, func(b cipher.Block, lo, hi int) {
+			copy(tmp, src[(hi-1)*n:hi*n])
+			cfbDecryptInto(sc[:], b, s.reg, dst[lo*n:hi*n], src[lo*n:hi*n])
+			copy(s.reg, tmp)
+		})
+	}
+	if err != nil {
+		panic(err)
+	}
+	return done
 }

@@ -96,7 +96,7 @@ func BenchmarkSectionModes(b *testing.B) {
 		}
 	}
 	// Влияние длины секции - на CTR-ACPKM.
-	for _, section := range []int{64, 512} {
+	for _, section := range []int{64, 512, 1024, 2048} {
 		run(fmt.Sprintf("CTR-ACPKM/section=%d/1MiB", section), 0, section, 1<<20)
 	}
 }

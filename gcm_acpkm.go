@@ -268,18 +268,20 @@ func (g *gcmACPKM) gctrTo(out, icb0, data []byte) {
 	ctr := append([]byte(nil), icb0...)
 	var ks [16]byte
 	defer clear(ks[:])
+	// Целые блоки идут пачками, остаток - по одному блоку.
 	start := 0
-	if g.workers != 0 {
-		if nb := len(data) / g.blockSize; cursor.partsFor(g.workers, nb*g.blockSize, g.blockSize, grainFor(g.block)) > 1 {
-			start = nb * g.blockSize
-			// Здесь ctr указывает на первый блок, а не на предыдущий.
-			incCounter(ctr[g.nonceSize:])
-			if err := ctrSections(&cursor, ctr, g.nonceSize, out[:start], data[:start],
-				cursor.partsFor(g.workers, start, g.blockSize, grainFor(g.block)), grainFor(g.block).chunk); err != nil {
-				panic(err)
-			}
-			addCounter(ctr[g.nonceSize:], ^uint64(0)>>(64-8*(g.blockSize-g.nonceSize))) // шаг назад
+	if nb := len(data) / g.blockSize; nb >= 2 {
+		start = nb * g.blockSize
+		gr, parts := grainFor(g.block), 1
+		if g.workers != 0 {
+			parts = cursor.partsFor(g.workers, start, g.blockSize, gr)
 		}
+		// Здесь ctr указывает на первый блок, а не на предыдущий.
+		incCounter(ctr[g.nonceSize:])
+		if err := ctrSections(&cursor, ctr, g.nonceSize, out[:start], data[:start], parts, gr.chunk); err != nil {
+			panic(err)
+		}
+		addCounter(ctr[g.nonceSize:], ^uint64(0)>>(64-8*(g.blockSize-g.nonceSize))) // шаг назад
 	}
 	for off := start; off < len(data); {
 		block, err := cursor.cipher()

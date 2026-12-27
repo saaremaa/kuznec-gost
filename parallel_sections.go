@@ -106,12 +106,35 @@ func (c *sectionCursor) parallel(n, nb, parts, chunk int, plan func(b cipher.Blo
 	return err
 }
 
+// sequential обходит nb блоков по секциям в вызывающей горутине. Каждый кусок
+// обрабатывается сразу, поэтому ключи не удерживаются и меняются на месте, без
+// выделения памяти.
+func (c *sectionCursor) sequential(nb int, run func(b cipher.Block, lo, hi int)) error {
+	for pos := 0; pos < nb; {
+		b, count, err := c.take(min(nb-pos, c.sectionBlocks))
+		if err != nil {
+			return err
+		}
+		run(b, pos, pos+count)
+		pos += count
+	}
+	return nil
+}
+
 // ctrSections накладывает гамму CTR на целые блоки. ctr - счётчик первого
 // блока; вызывающий код гарантирует, что он не переполнится, и после вызова
 // ctr указывает на следующий блок.
 func ctrSections(cur *sectionCursor, ctr []byte, incStart int, dst, src []byte, parts, chunk int) error {
 	n := len(ctr)
 	nb := len(src) / n
+	if parts <= 1 {
+		// Один буфер на вызов: брать и затирать его на каждую секцию дорого.
+		sc := getScratch()
+		defer putScratch(sc)
+		return cur.sequential(nb, func(b cipher.Block, lo, hi int) {
+			ctrXORInto(sc[:], b, ctr, incStart, dst[lo*n:hi*n], src[lo*n:hi*n], false)
+		})
+	}
 	base := append([]byte(nil), ctr...)
 	err := cur.parallel(n, nb, parts, chunk, func(b cipher.Block, lo, hi int) func() {
 		local := append([]byte(nil), base...)
@@ -144,15 +167,22 @@ func cfbDecryptBlocks(b cipher.Block, hist, dst, src []byte) {
 	n := b.BlockSize()
 	k := len(hist) / n
 	need := (k + 2*batchBlocks) * n
-	var buf []byte
 	if need <= len(scratch{}) {
 		sc := getScratch()
 		defer putScratch(sc)
-		buf = sc[:need]
-	} else {
-		buf = make([]byte, need)
-		defer clear(buf)
+		cfbDecryptInto(sc[:need], b, hist, dst, src)
+		return
 	}
+	buf := make([]byte, need)
+	defer clear(buf)
+	cfbDecryptInto(buf, b, hist, dst, src)
+}
+
+// cfbDecryptInto - cfbDecryptBlocks с рабочим буфером вызывающего не короче
+// len(hist) и 2*batchBlocks блоков.
+func cfbDecryptInto(buf []byte, b cipher.Block, hist, dst, src []byte) {
+	n := b.BlockSize()
+	k := len(hist) / n
 	win, ks := buf[:(k+batchBlocks)*n], buf[(k+batchBlocks)*n:]
 	copy(win, hist)
 	for len(src) > 0 {
@@ -169,14 +199,24 @@ func cfbDecryptBlocks(b cipher.Block, hist, dst, src []byte) {
 func (s *fbStream) decryptBulk(dst, src []byte) int {
 	n := len(s.ks)
 	nb := len(src) / n
-	parts := workersFor(s.workers, nb*n, grainFor(s.block))
+	parts := 1
+	if s.workers != 0 {
+		parts = workersFor(s.workers, nb*n, grainFor(s.block))
+	}
 	if s.started { // дослать в регистр последний блок шифртекста
 		copy(s.reg, s.reg[n:])
 		copy(s.reg[len(s.reg)-n:], s.feed)
 		s.started = false
 	}
-	newReg := make([]byte, len(s.reg))
-	cbcHistory(newReg, s.reg, src, n, nb)
+	if s.next == nil {
+		s.next = make([]byte, len(s.reg))
+	}
+	cbcHistory(s.next, s.reg, src, n, nb) // до расшифрования: dst может быть src
+	if parts <= 1 {
+		cfbDecryptBlocks(s.block, s.reg, dst[:nb*n], src[:nb*n])
+		copy(s.reg, s.next)
+		return nb * n
+	}
 	hists := make([][]byte, parts)
 	for p := range hists {
 		lo, _ := partRange(nb, parts, p)
@@ -187,7 +227,7 @@ func (s *fbStream) decryptBulk(dst, src []byte) int {
 		lo, hi := partRange(nb, parts, p)
 		cfbDecryptBlocks(s.block, hists[p], dst[lo*n:hi*n], src[lo*n:hi*n])
 	})
-	copy(s.reg, newReg)
+	copy(s.reg, s.next)
 	return nb * n
 }
 

@@ -91,11 +91,21 @@ func encryptBlocks(b cipher.Block, dst, src []byte) {
 		bc.encryptBlocks(dst, src)
 		return
 	}
-	n := b.BlockSize()
+	n := checkedBlockSize(b)
 	for len(src) >= n {
 		b.Encrypt(dst[:n], src[:n])
 		dst, src = dst[n:], src[n:]
 	}
+}
+
+// checkedBlockSize не даёт поблочным циклам зависнуть на чужом шифре с
+// недопустимым размером блока.
+func checkedBlockSize(b cipher.Block) int {
+	n := b.BlockSize()
+	if n <= 0 {
+		panic("kuznec: invalid block size")
+	}
+	return n
 }
 
 // decryptBlocks - аналог encryptBlocks для расшифрования.
@@ -104,7 +114,7 @@ func decryptBlocks(b cipher.Block, dst, src []byte) {
 		bc.decryptBlocks(dst, src)
 		return
 	}
-	n := b.BlockSize()
+	n := checkedBlockSize(b)
 	for len(src) >= n {
 		b.Decrypt(dst[:n], src[:n])
 		dst, src = dst[n:], src[n:]
@@ -219,10 +229,16 @@ func addCounter(b []byte, k uint64) (wrapped bool) {
 // len(ctr). secret означает, что счётчик секретный (MGM), поэтому он
 // инкрементируется без ветвлений, зависящих от данных.
 func ctrXORBlocks(b cipher.Block, ctr []byte, incStart int, dst, src []byte, secret bool) {
-	n := len(ctr)
 	sc := getScratch()
 	defer putScratch(sc)
-	ks := sc[:batchBlocks*n]
+	ctrXORInto(sc[:], b, ctr, incStart, dst, src, secret)
+}
+
+// ctrXORInto - ctrXORBlocks с рабочим буфером вызывающего (не короче
+// batchBlocks блоков); затирает буфер тоже вызывающий.
+func ctrXORInto(buf []byte, b cipher.Block, ctr []byte, incStart int, dst, src []byte, secret bool) {
+	n := len(ctr)
+	ks := buf[:batchBlocks*n]
 
 	for len(src) > 0 {
 		m := len(src) / n
@@ -330,15 +346,22 @@ func cbcDecryptBlocks(b cipher.Block, hist, dst, src []byte) {
 	// расшифрование на месте безопасным. Буфер из пула покрывает обычный случай
 	// (несколько блоков обратной связи); для длинного IV выделяется отдельный.
 	need := (k + batchBlocks) * n
-	var win []byte
 	if need <= len(scratch{}) {
 		sc := getScratch()
 		defer putScratch(sc)
-		win = sc[:need]
-	} else {
-		win = make([]byte, need)
-		defer clear(win)
+		cbcDecryptInto(sc[:need], b, hist, dst, src)
+		return
 	}
+	win := make([]byte, need)
+	defer clear(win)
+	cbcDecryptInto(win, b, hist, dst, src)
+}
+
+// cbcDecryptInto - cbcDecryptBlocks с рабочим буфером вызывающего не короче
+// len(hist) и batchBlocks блоков.
+func cbcDecryptInto(win []byte, b cipher.Block, hist, dst, src []byte) {
+	n := b.BlockSize()
+	k := len(hist) / n
 	copy(win, hist)
 	for len(src) > 0 {
 		m := len(src) / n
