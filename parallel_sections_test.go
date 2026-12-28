@@ -217,7 +217,7 @@ func TestParallelSectionError(t *testing.T) {
 
 // При коротких секциях данные не делятся между горутинами.
 func TestShortSectionsStaySequential(t *testing.T) {
-	for _, c := range []struct{ section, want int }{{64, 1}, {496, 1}, {512, 4}, {4096, 4}} {
+	for _, c := range []struct{ section, want int }{{64, 1}, {512, 1}, {1008, 1}, {1024, 4}, {4096, 4}} {
 		cur := sectionCursor{sectionBlocks: c.section / BlockSize}
 		if got := cur.partsFor(4, 1<<20, BlockSize, grainTable); got != min(c.want, workersFor(4, 1<<20, grainTable)) {
 			t.Errorf("section %d: %d parts", c.section, got)
