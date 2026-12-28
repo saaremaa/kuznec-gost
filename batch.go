@@ -79,6 +79,17 @@ func grainForMGM(b cipher.Block) grain {
 	return grainSlow
 }
 
+// grainForMGMStream возвращает пороги гаммирования внутри MGM. Обе части MGM
+// должны переходить на горутины вместе: если параллельна только имитовставка,
+// затраты на запуск есть, а выигрыша почти нет. Для чужого шифра остаётся его
+// порог: быстрый шифр вроде AES-NI делить на мелкие куски незачем.
+func grainForMGMStream(b cipher.Block) grain {
+	if g := grainFor(b); g == grainOther {
+		return g
+	}
+	return grainForMGM(b)
+}
+
 // batchCipher реализуется шифрами, которые обрабатывают несколько независимых
 // блоков быстрее, чем по одному (за счёт чередования). Оба метода принимают
 // целое число блоков; dst и src должны совпадать или вообще не перекрываться.
@@ -266,10 +277,10 @@ func ctrXORInto(buf []byte, b cipher.Block, ctr []byte, incStart int, dst, src [
 // горутинам (см. workersFor). ctr продвигается за все блоки, точно так же, как
 // это сделал бы ctrXORBlocks. b должен быть безопасен для одновременного
 // использования.
-func ctrXORParallel(b cipher.Block, ctr []byte, incStart int, dst, src []byte, workers int, secret bool) {
+func ctrXORParallel(b cipher.Block, ctr []byte, incStart int, dst, src []byte, workers int, g grain, secret bool) {
 	n := len(ctr)
 	nb := len(src) / n
-	parts := workersFor(workers, len(src), grainFor(b))
+	parts := workersFor(workers, len(src), g)
 	if parts <= 1 {
 		ctrXORBlocks(b, ctr, incStart, dst[:nb*n], src[:nb*n], secret)
 		return

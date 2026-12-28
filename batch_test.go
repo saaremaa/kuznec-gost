@@ -265,3 +265,25 @@ func TestGrainForMGM(t *testing.T) {
 		}
 	}
 }
+
+// Гаммирование и имитовставка MGM включают горутины с одного размера.
+func TestMGMHalvesShareThreshold(t *testing.T) {
+	for _, mk := range []func([]byte) (cipher.Block, error){
+		NewCipher, NewMagma, NewCipherConstantTime, NewMagmaConstantTime,
+	} {
+		b, err := mk(make([]byte, KeySize))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if s, m := grainForMGMStream(b), grainForMGM(b); s != m {
+			t.Errorf("%T: keystream %v, tag %v", b, s, m)
+		}
+	}
+	b, err := aes.NewCipher(make([]byte, KeySize))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := grainForMGMStream(b); got != grainOther {
+		t.Errorf("aes: %v", got)
+	}
+}

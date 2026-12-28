@@ -179,7 +179,7 @@ func (m *mgm) crypt(data, nonce []byte) {
 	// Целые блоки: ks_i = E_K(Y_i), Y_{i+1} = incr_r(Y_i). Счётчик - правая
 	// половина Y; ctrXORParallel продвигает y дальше использованных блоков.
 	if nb := len(data) / n; nb > 0 {
-		ctrXORParallel(m.block, y[:n], n/2, data[:nb*n], data[:nb*n], m.workers, true)
+		ctrXORParallel(m.block, y[:n], n/2, data[:nb*n], data[:nb*n], m.workers, grainForMGMStream(m.block), true)
 		data = data[nb*n:]
 	}
 	if len(data) > 0 {

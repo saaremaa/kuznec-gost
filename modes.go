@@ -123,7 +123,7 @@ func (s *ctrStream) bulk(dst, src []byte) int {
 	if addCounter(p, uint64(nb)) {
 		return 0
 	}
-	ctrXORParallel(s.block, s.ctr, s.incStart, dst[:nb*n], src[:nb*n], s.workers, false)
+	ctrXORParallel(s.block, s.ctr, s.incStart, dst[:nb*n], src[:nb*n], s.workers, grainFor(s.block), false)
 	return nb * n
 }
 
