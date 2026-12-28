@@ -393,32 +393,40 @@ func TestModesDoNotAllocate(t *testing.T) {
 
 // BenchmarkGrain измеряет то, чего не видит BenchmarkThreshold: горутины на
 // сообщениях меньше нынешнего порога включения. Пороги на время замера
-// опускаются до 4 КиБ (не менее 2 КиБ на горутину). Только безтабличный
-// «Кузнечик»:
+// опускаются до 4 КиБ (не менее 2 КиБ на горутину). Только безтабличные шифры:
 //
 //	go test -run '^$' -bench 'Grain/' -cpu 2,4,8
+//	go test -run '^$' -bench 'Grain/magma-ct' -cpu 2,4,8
 //
 // Порог включения можно снижать до размера, на котором forced быстрее
 // sequential при всех значениях -cpu.
 func BenchmarkGrain(b *testing.B) {
 	b.Cleanup(setChunks(2 << 10))
-	d := benchCiphers[2]
-	c := mustBenchCipher(b, d)
-	for _, pc := range parallelCases {
-		for _, size := range []int{4 << 10, 8 << 10} {
-			for _, w := range []int{1, -1} {
-				label := "sequential"
-				if w == -1 {
-					label = "forced"
-				}
-				b.Run(fmt.Sprintf("%s/%s/%s", pc.name, sizeLabel(size), label), func(b *testing.B) {
-					op := pc.setup(b, c, size, w)
-					b.SetBytes(int64(size))
-					b.ResetTimer()
-					for i := 0; i < b.N; i++ {
-						op()
+	for _, g := range []struct {
+		cipher benchCipherDef
+		sizes  []int
+	}{
+		{benchCiphers[2], []int{4 << 10, 8 << 10}},           // kuznechik-ct
+		{benchCiphers[3], []int{4 << 10, 8 << 10, 16 << 10}}, // magma-ct
+	} {
+		c := mustBenchCipher(b, g.cipher)
+		for _, pc := range parallelCases {
+			for _, size := range g.sizes {
+				for _, w := range []int{1, -1} {
+					label := "sequential"
+					if w == -1 {
+						label = "forced"
 					}
-				})
+					name := fmt.Sprintf("%s/%s/%s/%s", g.cipher.name, pc.name, sizeLabel(size), label)
+					b.Run(name, func(b *testing.B) {
+						op := pc.setup(b, c, size, w)
+						b.SetBytes(int64(size))
+						b.ResetTimer()
+						for i := 0; i < b.N; i++ {
+							op()
+						}
+					})
+				}
 			}
 		}
 	}
