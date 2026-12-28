@@ -41,12 +41,15 @@ var (
 	// Табличные «Кузнечик» и «Магма»: на 16 КиБ горутины замедляли ECB,
 	// расшифрование CBC и CTR, с 32 КиБ ускоряли.
 	grainTable = grain{start: 32 << 10, chunk: 8 << 10}
-	// MGM, GHASH и безтабличная «Магма» (не измерялась). MGM с табличным
-	// шифром на 4 и 8 КиБ замедлялся, с 16 КиБ ускорялся.
+	// MGM и GHASH. MGM с табличным шифром на 4 и 8 КиБ замедлялся, с 16 КиБ
+	// ускорялся.
 	grainSlow = grain{start: 16 << 10, chunk: 2 << 10}
 	// Безтабличный «Кузнечик»: на 4 КиБ горутины замедляли, на 8 КиБ ускоряли
 	// ECB, CBC, CTR и MGM.
 	grainSliced = grain{start: 8 << 10, chunk: 2 << 10}
+	// Безтабличная «Магма»: на 8 и 16 КиБ горутины на 2 потоках замедляли ECB,
+	// CBC и CTR (на 16 КиБ - на треть). 32 КиБ ещё не измерены.
+	grainSlicedMagma = grain{start: 32 << 10, chunk: 2 << 10}
 	// Чужой шифр может быть очень быстрым (например, AES с AES-NI).
 	grainOther = grain{start: 32 << 10, chunk: 16 << 10}
 )
@@ -60,7 +63,7 @@ func grainFor(b cipher.Block) grain {
 		return grainSliced
 	case *magma:
 		if c.ct {
-			return grainSlow
+			return grainSlicedMagma
 		}
 		return grainTable
 	}

@@ -11,12 +11,15 @@ import (
 // setChunks задаёт один размер куска всем классам и возвращает функцию отката.
 func setChunks(size int) func() {
 	table, slow, sliced, other := grainTable, grainSlow, grainSliced, grainOther
+	slicedMagma := grainSlicedMagma
 	section := minParallelSection
 	minParallelSection = 0 // короткие секции тоже должны идти параллельным путём
 	g := grain{start: 2 * size, chunk: size}
 	grainTable, grainSlow, grainSliced, grainOther = g, g, g, g
+	grainSlicedMagma = g
 	return func() {
 		grainTable, grainSlow, grainSliced, grainOther = table, slow, sliced, other
+		grainSlicedMagma = slicedMagma
 		minParallelSection = section
 	}
 }

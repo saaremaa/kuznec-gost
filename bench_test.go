@@ -337,8 +337,8 @@ func BenchmarkParallel(b *testing.B) {
 // начинают окупаться (пороги на горутину - в batch.go). Имеет смысл на
 // многоядерной машине; на одном CPU обе строки одинаковы.
 func BenchmarkThreshold(b *testing.B) {
-	// Табличный и безтабличный «Кузнечик»: у них разные пороги.
-	for _, d := range []benchCipherDef{benchCiphers[0], benchCiphers[2]} {
+	// Табличный «Кузнечик» и оба безтабличных шифра: у них разные пороги.
+	for _, d := range []benchCipherDef{benchCiphers[0], benchCiphers[2], benchCiphers[3]} {
 		c := mustBenchCipher(b, d)
 		for _, pc := range parallelCases {
 			for _, size := range []int{4 << 10, 8 << 10, 16 << 10, 32 << 10, 64 << 10, 256 << 10, 1 << 20} {

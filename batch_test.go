@@ -208,7 +208,7 @@ func TestGrainFor(t *testing.T) {
 		"kuznechik":    {NewCipher, grainTable},
 		"magma":        {NewMagma, grainTable},
 		"kuznechik-ct": {NewCipherConstantTime, grainSliced},
-		"magma-ct":     {NewMagmaConstantTime, grainSlow},
+		"magma-ct":     {NewMagmaConstantTime, grainSlicedMagma},
 		"aes":          {aes.NewCipher, grainOther},
 	} {
 		b, err := c.mk(key)
@@ -234,6 +234,8 @@ func TestWorkersForStart(t *testing.T) {
 		{grainSlow, 16 << 10, 8},
 		{grainSliced, 8<<10 - 1, 1},
 		{grainSliced, 8 << 10, 4},
+		{grainSlicedMagma, 16 << 10, 1},
+		{grainSlicedMagma, 32 << 10, 8},
 		{grainOther, 31 << 10, 1},
 		{grainOther, 32 << 10, 2},
 	} {
