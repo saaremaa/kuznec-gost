@@ -42,6 +42,20 @@ jobs:
           done
       - run: sh tools/ctcheck/run.sh
 
+  # Регрессии скорости и аллокаций относительно базы pull request. Обе ревизии
+  # измеряются на одном раннере попеременно; допуск по скорости - 10%.
+  bench:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq golang-1.26-go
+      - run: echo "/usr/lib/go-1.26/bin" >> "$GITHUB_PATH"
+      - run: go install golang.org/x/perf/cmd/benchstat@v0.0.0-20261117185222-4febdb082b2c
+      - run: BENCHSTAT="$(go env GOPATH)/bin/benchstat" sh tools/benchcheck.sh "${{ github.event.pull_request.base.sha }}"
+
   gost-engine:
     runs-on: ubuntu-24.04
     steps:
