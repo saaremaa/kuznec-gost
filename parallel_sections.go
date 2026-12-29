@@ -183,10 +183,12 @@ func cfbDecryptBlocks(b cipher.Block, hist, dst, src []byte) {
 func cfbDecryptInto(buf []byte, b cipher.Block, hist, dst, src []byte) {
 	n := b.BlockSize()
 	k := len(hist) / n
-	win, ks := buf[:(k+batchBlocks)*n], buf[(k+batchBlocks)*n:]
+	// При крупном блоке пакет меньше: сколько помещается в буфер.
+	batch := min(batchBlocks, (len(buf)/n-k)/2)
+	win, ks := buf[:(k+batch)*n], buf[(k+batch)*n:]
 	copy(win, hist)
 	for len(src) > 0 {
-		m := min(len(src)/n, batchBlocks)
+		m := min(len(src)/n, batch)
 		copy(win[k*n:], src[:m*n]) // сохранить шифртекст: dst может совпадать с src
 		encryptBlocks(b, ks[:m*n], win[:m*n])
 		subtle.XORBytes(dst[:m*n], win[k*n:(k+m)*n], ks[:m*n])

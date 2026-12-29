@@ -376,11 +376,13 @@ func cbcDecryptBlocks(b cipher.Block, hist, dst, src []byte) {
 func cbcDecryptInto(win []byte, b cipher.Block, hist, dst, src []byte) {
 	n := b.BlockSize()
 	k := len(hist) / n
+	// При крупном блоке пакет меньше: сколько помещается в буфер.
+	batch := min(batchBlocks, len(win)/n-k)
 	copy(win, hist)
 	for len(src) > 0 {
 		m := len(src) / n
-		if m > batchBlocks {
-			m = batchBlocks
+		if m > batch {
+			m = batch
 		}
 		copy(win[k*n:], src[:m*n])
 		decryptBlocks(b, dst[:m*n], win[k*n:(k+m)*n])

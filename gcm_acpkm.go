@@ -18,7 +18,7 @@ type gcmACPKM struct {
 	newBlock      func([]byte) (cipher.Block, error)
 	block         cipher.Block // K (K^1 для варианта Master): используется для H и E_K(ICB_0)
 	key           []byte       // исходный ключ K (не используется вариантом Master)
-	h             [16]byte     // подключ хеширования H = E_K(0^n), вычисляется один раз
+	h             [32]byte     // подключ хеширования H = E_K(0^n), вычисляется один раз
 	blockSize     int
 	sectionBlocks int
 	nonceSize     int
@@ -87,8 +87,8 @@ func NewGCMACPKMWith(newBlock func([]byte) (cipher.Block, error), key []byte, se
 		nonceSize:     nonceSize,
 		tagSize:       tagSize,
 	}
-	var zero [16]byte
-	block.Encrypt(a.h[:], zero[:])
+	var zero [32]byte
+	block.Encrypt(a.h[:n], zero[:n])
 	return a, nil
 }
 
@@ -96,8 +96,8 @@ func NewGCMACPKMWith(newBlock func([]byte) (cipher.Block, error), key []byte, se
 // checkGCMParams проверяет параметры GCM-ACPKM и GCM-ACPKM-Master.
 func checkGCMParams(name string, n, sectionSize, nonceSize, tagSize int) error {
 	switch {
-	case n != 16:
-		return errors.New("kuznec: " + name + ": only 128-bit block ciphers are supported")
+	case n != 16 && n != 32:
+		return errors.New("kuznec: " + name + ": block size must be 128-bit or 256-bit")
 	case sectionSize <= 0 || sectionSize%n != 0:
 		return SectionSizeError(sectionSize)
 	case nonceSize < n/2 || nonceSize > 3*n/4:
@@ -168,7 +168,7 @@ func (g *gcmACPKM) Seal(dst, nonce, plaintext, additionalData []byte) []byte {
 	icb0 := g.icb0(nonce)
 	g.gctrTo(ct, icb0, plaintext)
 
-	var tag [16]byte
+	var tag [32]byte
 	g.tagInto(&tag, icb0, additionalData, ct)
 	copy(out[len(ct):], tag[:g.tagSize])
 	clear(tag[:])
@@ -191,7 +191,7 @@ func (g *gcmACPKM) Open(dst, nonce, ciphertext, additionalData []byte) ([]byte, 
 	}
 
 	icb0 := g.icb0(nonce)
-	var want [16]byte
+	var want [32]byte
 	g.tagInto(&want, icb0, additionalData, ct)
 	ok := subtle.ConstantTimeCompare(want[:g.tagSize], tag) == 1
 	clear(want[:])
@@ -205,12 +205,17 @@ func (g *gcmACPKM) Open(dst, nonce, ciphertext, additionalData []byte) ([]byte, 
 }
 
 // tagInto вычисляет MSB_t(E_K(ICB_0) xor GHASH(A, C)) в первые tagSize байт out.
-func (g *gcmACPKM) tagInto(out *[16]byte, icb0, ad, ct []byte) {
-	s := ghashWorkers(g.h[:], ad, ct, g.workers)
-	g.block.Encrypt(out[:], icb0)
-	for i := range out {
-		out[i] ^= s[i]
+func (g *gcmACPKM) tagInto(out *[32]byte, icb0, ad, ct []byte) {
+	var s [32]byte
+	if g.blockSize == 16 {
+		x := ghashWorkers(g.h[:16], ad, ct, g.workers)
+		copy(s[:], x[:])
+		clear(x[:])
+	} else {
+		s = ghash256(g.h[:], ad, ct)
 	}
+	g.block.Encrypt(out[:g.blockSize], icb0)
+	subtle.XORBytes(out[:g.blockSize], out[:g.blockSize], s[:g.blockSize])
 	clear(s[:])
 }
 
@@ -265,8 +270,10 @@ func (g *gcmACPKM) gctrTo(out, icb0, data []byte) {
 	defer src.close()
 	cursor := sectionCursor{src: src, sectionBlocks: g.sectionBlocks}
 
+	// ctr всегда указывает на следующий блок: первый - Inc_c(ICB_0).
 	ctr := append([]byte(nil), icb0...)
-	var ks [16]byte
+	incCounter(ctr[g.nonceSize:])
+	var ks [32]byte
 	defer clear(ks[:])
 	// Целые блоки идут пачками, остаток - по одному блоку.
 	start := 0
@@ -276,28 +283,18 @@ func (g *gcmACPKM) gctrTo(out, icb0, data []byte) {
 		if g.workers != 0 {
 			parts = cursor.partsFor(g.workers, start, g.blockSize, gr)
 		}
-		// Здесь ctr указывает на первый блок, а не на предыдущий.
-		incCounter(ctr[g.nonceSize:])
 		if err := ctrSections(&cursor, ctr, g.nonceSize, out[:start], data[:start], parts, gr.chunk); err != nil {
 			panic(err)
 		}
-		addCounter(ctr[g.nonceSize:], ^uint64(0)>>(64-8*(g.blockSize-g.nonceSize))) // шаг назад
 	}
-	for off := start; off < len(data); {
+	for off := start; off < len(data); off += g.blockSize {
 		block, err := cursor.cipher()
 		if err != nil {
 			panic(err)
 		}
+		block.Encrypt(ks[:g.blockSize], ctr)
 		incCounter(ctr[g.nonceSize:])
-		block.Encrypt(ks[:], ctr)
-		m := len(data) - off
-		if m > g.blockSize {
-			m = g.blockSize
-		}
-		for i := 0; i < m; i++ {
-			out[off+i] = data[off+i] ^ ks[i]
-		}
-		off += m
+		subtle.XORBytes(out[off:], data[off:], ks[:g.blockSize])
 	}
 }
 

@@ -126,8 +126,8 @@ func NewGCMACPKMMaster(key []byte, nonceSize, tagSize int, cfg MasterConfig) (ci
 			freq: cfg.KeyFrequency,
 		},
 	}
-	var zero [16]byte
-	k1.Encrypt(g.h[:], zero[:])
+	var zero [32]byte
+	k1.Encrypt(g.h[:n], zero[:n])
 	return g, nil
 }
 
@@ -355,8 +355,8 @@ func NewOMACACPKMMaster(key []byte, tagSize int, cfg MasterConfig) (hash.Hash, e
 	}
 	n := block0.BlockSize()
 	wipeBlock(block0)
-	if n != 8 && n != 16 {
-		return nil, errors.New("kuznec: NewOMACACPKMMaster: block size must be 64 or 128 bits")
+	if n != 8 && n != 16 && n != 32 {
+		return nil, errors.New("kuznec: NewOMACACPKMMaster: block size must be 64, 128 or 256 bits")
 	}
 	if tagSize < 1 || tagSize > n {
 		return nil, MACSizeError(tagSize)
@@ -453,7 +453,7 @@ func (m *omacMaster) Write(p []byte) (int, error) {
 
 // Sum добавляет текущую имитовставку к b, не изменяя состояние хеша.
 func (m *omacMaster) Sum(b []byte) []byte {
-	var last, t, sk [16]byte
+	var last, t, sk [32]byte
 	copy(last[:m.n], m.buf)
 	if len(m.buf) == m.n {
 		copy(sk[:m.n], m.sub) // Generate_Subkey с r = n возвращает K1

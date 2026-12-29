@@ -80,16 +80,19 @@ func MACSum(block cipher.Block, data []byte, tagSize int) ([]byte, error) {
 
 // cmacRb возвращает константу приведения для размера блока:
 // R_64 = 0^{59}||11011 и R_128 = 0^{120}||10000111 (RFC 8645, раздел 6.3.6).
-func cmacRb(n int) byte {
-	if n == 8 {
+func cmacRb(n int) uint16 {
+	switch n {
+	case 8:
 		return 0x1B
+	case 32:
+		return 0x425 // R_256, RFC 8645, раздел 6.3.6
 	}
 	return 0x87
 }
 
 // cmacShift возвращает in, сдвинутый влево на один бит в GF(2^n), с
 // приведением по rb, когда старший бит установлен.
-func cmacShift(in []byte, n int, rb byte) []byte {
+func cmacShift(in []byte, n int, rb uint16) []byte {
 	out := make([]byte, n)
 	var carry byte
 	for i := n - 1; i >= 0; i-- {
@@ -100,7 +103,9 @@ func cmacShift(in []byte, n int, rb byte) []byte {
 	// Приведение выполняется с помощью маски, а не ветвления: in получается
 	// из секретного ключа, поэтому зависящее от данных ветвление раскрыло бы
 	// его старший бит.
-	out[n-1] ^= rb & (0 - (in[0] >> 7))
+	mask := 0 - uint16(in[0]>>7)
+	out[n-2] ^= byte((rb & mask) >> 8)
+	out[n-1] ^= byte(rb & mask)
 	return out
 }
 

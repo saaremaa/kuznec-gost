@@ -389,7 +389,7 @@ plaintext, err = aead.Open(nil, nonce, sealed, additionalData)
 ```
 
 GCM-ACPKM - это GCM с внутренним обновлением ключа через ACPKM (RFC 8645,
-раздел 6.2.3). Поддерживаются только блочные шифры со 128-битным блоком;
+раздел 6.2.3). Поддерживаются блочные шифры с блоком 128 и 256 бит;
 `sectionSize` задаётся в байтах. По умолчанию nonce - 12 байт, тег - 16 байт.
 `NewGCMACPKMWith(newBlock, key, sectionSize, nonceSize, tagSize)` позволяет
 задать длину nonce (8...12 байт), длину тега (4...16 байт) и конструктор блочного
@@ -397,6 +397,14 @@ GCM-ACPKM - это GCM с внутренним обновлением ключа
 использует табличный `NewCipher`. Размер секции, как и в CTR-ACPKM, должен
 совпадать у обеих сторон. При ошибке аутентификации `Open` возвращает
 `ErrGCMACPKMOpen`.
+
+С 256-битным шифром используйте `*With` или Master-конструктор: nonce от 16 до
+24 байт (`c` от 64 до 128 бит), тег до 32 байт. OMAC-ACPKM-Master принимает
+такой шифр через `MasterConfig.NewBlock`.
+
+```go
+aead, err := kuznec.NewGCMACPKMWith(newBlock256, key, 4096, 16, 32)
+```
 
 ### Режимы с мастер-ключом (ACPKM-Master)
 
@@ -644,7 +652,7 @@ stream)`: конвейер поверх любого `cipher.Stream`, напри
 | `NewECBEncrypterParallel` / `NewECBDecrypterParallel(block cipher.Block, workers int)` | ECB на нескольких горутинах |
 | `NewCBCDecrypterParallel(block cipher.Block, iv []byte, workers int) (cipher.BlockMode, error)` | расшифрование CBC на нескольких горутинах |
 | `NewGCMACPKM(key []byte, sectionSize int) (cipher.AEAD, error)` | GCM-ACPKM для «Кузнечика» |
-| `NewGCMACPKMWith(newBlock func([]byte) (cipher.Block, error), key []byte, sectionSize, nonceSize, tagSize int) (cipher.AEAD, error)` | GCM-ACPKM для произвольного 128-битного шифра |
+| `NewGCMACPKMWith(newBlock func([]byte) (cipher.Block, error), key []byte, sectionSize, nonceSize, tagSize int) (cipher.AEAD, error)` | GCM-ACPKM для произвольного 128- или 256-битного шифра |
 | `MasterConfig` | параметры ACPKM-Master: `SectionSize` (N), `KeyFrequency` (T*), `NewBlock` |
 | `ACPKMMaster(key []byte, d, l int, cfg MasterConfig) ([]byte, error)` | вывод `l` порций ключевого материала по `d` байт |
 | `NewCTRACPKMMaster(key, icn []byte, cfg MasterConfig) (cipher.Stream, error)` | CTR-ACPKM-Master |
@@ -1267,16 +1275,21 @@ CTR-ACPKM работает почти так же быстро, как обыч�
   данными); для атак по кэшу есть `NewMagmaConstantTime`.
 - `NewCTRACPKM`, `NewGCMACPKM` и их `*Master`-варианты по умолчанию строятся
   на табличном «Кузнечике»; для «Магмы» и безтабличных шифров вызывайте
-  конструкторы `*With` (GCM-ACPKM - только для 128-битных шифров).
+  конструкторы `*With` (GCM-ACPKM - для 128- и 256-битных шифров).
 - Режимы ECB и CBC не добавляют дополнение: вызывающий код должен сам
   привести длину к кратному размеру блока (`PadZero`, `PadISO7816` или
   `PadAuto`). ECB не следует использовать для данных длиннее одного блока.
-- GCM-ACPKM поддерживает только 128-битные блочные шифры; как и любой AEAD,
-  он требует уникального nonce для каждого сообщения при одном ключе.
+- GCM-ACPKM, как и любой AEAD,
+  требует уникального nonce для каждого сообщения при одном ключе.
 - Из внешних механизмов RFC 8645 не реализовано дерево ключей. Официальным
   вектором проверен только `ExtParallelC`; `ExtSerialC`, `ExtParallelH` и
   `ExtSerialH` сверены с независимой реализацией на Python.
-- Не реализованы режимы с блоком 256 бит (GCM, OMAC).
+- Режимы с блоком 256 бит (GCM-ACPKM, GCM-ACPKM-Master, OMAC-ACPKM-Master)
+  работают только с чужим шифром: ни ГОСТ, ни этот пакет 256-битного шифра не
+  содержат. Для них нет официальных векторов; они сверены с независимой
+  реализацией на Python. Порядок бит в GF(2^256) взят по аналогии с GCM, как
+  сказано в RFC; с другими реализациями совместимость не проверялась. GHASH
+  для 256 бит не распараллелен.
 - Параметры `s` стандарта задаются только целыми байтами, как и длина
   имитовставки.
 - Режимы ACPKM-Master (CTR, CBC, CFB, OMAC) ограничивают длину сообщения по
@@ -1317,7 +1330,6 @@ CTR-ACPKM работает почти так же быстро, как обыч�
 - [ ] Выработка и защита ключа по Р 1323565.1.017-2018 (KExp15, KImp15) и KDF:
   нужна хеш-функция «Стрибог», которой в пакете нет, поэтому отдельный пакет
   или зависимость.
-- [ ] Режимы с блоком 256 бит (GCM, OMAC из RFC 8645).
 
 ### Процесс и сопровождение
 
