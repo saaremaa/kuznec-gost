@@ -14,6 +14,8 @@
 
 ### Добавлено
 
+- Дерево ключей RFC 8645, раздел 5.2.3: `NewKeyTree`, `ExtKeyTree`,
+  `NewHMACTreeKDF`, `KDF256`.
 - GCM-ACPKM, GCM-ACPKM-Master и OMAC-ACPKM-Master с 256-битным блоком (шифр
   задаёт вызывающий код).
 - CI: проверка регрессий скорости и аллокаций (`tools/benchcheck.sh`,

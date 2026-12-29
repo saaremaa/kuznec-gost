@@ -344,6 +344,21 @@ keys, err = kuznec.ExtSerialH(sha256.New, key, []byte("label1"), []byte("label2"
 `Vec_n(1)`, а формула раздела 5.2.1 начинает с `Vec_n(0)`. Пакет следует
 формуле. Перед обменом с другой реализацией проверьте, что делает она.
 
+Дерево ключей (раздел 5.2.3): из одного корня выводится `W1*...*Wh` ключей
+кадров, доступ к любому по номеру, промежуточные ключи кешируются.
+
+```go
+kdf := kuznec.NewHMACTreeKDF(newStreebog256, []byte("level1"), []byte("level2"), []byte("level3"))
+tree, err := kuznec.NewKeyTree(root, []int{64, 64, 64}, kdf)
+defer tree.Close()
+key, err := tree.Key(1000) // K^1000
+```
+
+RFC оставляет функции уровней протоколу. `NewHMACTreeKDF` повторяет пример RFC на
+`KDF_GOSTR3411_2012_256` (RFC 7836), но хеш-функцию передаёте вы: «Стрибога» в
+пакете нет. Номер узла кодируется 8 байтами big-endian, это выбор пакета. Для
+другой функции или кодирования задайте свою `TreeKDF`.
+
 ### MGM
 
 ```go
@@ -641,6 +656,7 @@ stream)`: конвейер поверх любого `cipher.Stream`, напри
 | `NewCTRSegment`, `NewOFBSegment` `(block, iv []byte, s int)` | CTR и OFB с параметром `s` |
 | `NewCFBSegmentEncrypter` / `NewCFBSegmentDecrypter` `(block, iv []byte, s int)` | CFB с параметром `s` |
 | `ExtParallelC`, `ExtSerialC`, `ExtParallelH`, `ExtSerialH` | внешняя смена ключа, RFC 8645, раздел 5 |
+| `NewKeyTree`, `ExtKeyTree`, `NewHMACTreeKDF`, `KDF256` | дерево ключей, RFC 8645, раздел 5.2.3 |
 | `WithFullCounter() CTRACPKMOption` | снимает предел длины CTR-ACPKM (не по стандарту) |
 | `NewCTRACPKM(key, icn []byte, sectionSize int, opts ...CTRACPKMOption) (cipher.Stream, error)` | CTR-ACPKM для «Кузнечика» |
 | `NewCTRACPKMWith(newBlock func([]byte) (cipher.Block, error), key, icn []byte, sectionSize int, opts ...CTRACPKMOption) (cipher.Stream, error)` | CTR-ACPKM для произвольного блочного шифра |
@@ -1281,9 +1297,10 @@ CTR-ACPKM работает почти так же быстро, как обыч�
   `PadAuto`). ECB не следует использовать для данных длиннее одного блока.
 - GCM-ACPKM, как и любой AEAD,
   требует уникального nonce для каждого сообщения при одном ключе.
-- Из внешних механизмов RFC 8645 не реализовано дерево ключей. Официальным
-  вектором проверен только `ExtParallelC`; `ExtSerialC`, `ExtParallelH` и
-  `ExtSerialH` сверены с независимой реализацией на Python.
+- Из внешних механизмов RFC 8645 официальным вектором проверен только
+  `ExtParallelC`; `ExtSerialC`, `ExtParallelH` и `ExtSerialH` сверены с
+  независимой реализацией на Python. Дерево ключей проверено по формулам RFC;
+  с настоящим «Стрибогом» оно не запускалось.
 - Режимы с блоком 256 бит (GCM-ACPKM, GCM-ACPKM-Master, OMAC-ACPKM-Master)
   работают только с чужим шифром: ни ГОСТ, ни этот пакет 256-битного шифра не
   содержат. Для них нет официальных векторов; они сверены с независимой
@@ -1326,7 +1343,6 @@ CTR-ACPKM работает почти так же быстро, как обыч�
 
 ### Функциональность
 
-- [ ] Дерево ключей из RFC 8645, раздел 5.2.3.
 - [ ] Выработка и защита ключа по Р 1323565.1.017-2018 (KExp15, KImp15) и KDF:
   нужна хеш-функция «Стрибог», которой в пакете нет, поэтому отдельный пакет
   или зависимость.
